@@ -44,6 +44,16 @@ tests:
         - pytest
     script:
       - pytest tests
+  - requirements:
+      run:
+        - pixi
+    script:
+      - pixi v5 new project Robot --pros
+      - cd Robot && pixi v5 build && test -f build/Robot.bin && cd ..
+      - pixi v5 new library Timer --pros
+      - cd Timer && pixi v5 build && cd ..
+      - pixi v5 new library Units
+      - cd Units && pixi run test
 
 about:
   homepage: https://github.com/RaidZeroLib/cli
