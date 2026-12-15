@@ -1,0 +1,52 @@
+context:
+  version: "0.1.0"
+
+package:
+  name: pixi-v5
+  version: ${{ version }}
+
+source:
+  path: ..
+  filter:
+    - pyproject.toml
+    - LICENSE
+    - src/**
+    - tests/**
+    # pyproject.toml reads the version from it
+    - recipe/recipe.yaml
+
+build:
+  number: 0
+  noarch: python
+  script: python -m pip install . --no-deps --no-build-isolation -vv
+  python:
+    entry_points:
+      - pixi-v5 = pixi_v5.cli:main
+
+requirements:
+  host:
+    - python >=3.11
+    - pip
+    - hatchling
+  run:
+    - python >=3.11
+    - pyserial
+
+tests:
+  - python:
+      imports:
+        - pixi_v5
+  - files:
+      source:
+        - tests/
+    requirements:
+      run:
+        - pytest
+    script:
+      - pytest tests
+
+about:
+  homepage: https://github.com/RaidZeroLib/cli
+  summary: Create, build and upload VEX V5 robot programs
+  license: MIT
+  license_file: LICENSE
