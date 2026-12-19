@@ -1,4 +1,4 @@
-import shutil
+import tomllib
 
 import pytest
 
@@ -10,40 +10,52 @@ def files(folder):
     return sorted(str(path.relative_to(folder)) for path in folder.rglob("*") if path.is_file())
 
 
-def test_creates_project(tmp_path, platform, capsys):
-    project = tmp_path / "my-robot"
-    assert main(["new", "project", str(project), "--pros"]) == 0
+def test_project_defaults_to_pros(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(new, "create_project", lambda args, name, channels: calls.append((args, name, channels)))
+    assert main(["new", "project", str(tmp_path / "my-robot")]) == 0
+    args, name, channels = calls[0]
+    assert (args.platform, args.toolchain, name, channels) == ("pros", "v5-gcc", "my-robot", new.CHANNELS)
 
-    assert platform.fetched == [("rz-pros", "project", new.CHANNELS)]
-    assert files(project) == [".gitignore", "CMakeLists.txt", "pixi.toml", "src/main.cpp"]
-    assert (project / "src/main.cpp").read_text() == "// Hello from my-robot\n"
-    assert 'name = "my-robot"' in (project / "pixi.toml").read_text()
-    assert platform.pixi == [["install"]]
-    assert capsys.readouterr().out.endswith("pixi v5 build\n")
+
+def test_project_accepts_an_independent_platform_and_channel(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(new, "create_project", lambda args, name, channels: calls.append((args, channels)))
+    assert main(["new", "project", str(tmp_path / "robot"), "-p", "myrt", "-t", "my-compiler", "-c", "file:///packages"]) == 0
+    args, channels = calls[0]
+    assert (args.platform, args.toolchain) == ("myrt", "my-compiler")
+    assert channels == ["file:///packages", *new.CHANNELS]
 
 
 def test_creates_pros_library(tmp_path, platform):
     library = tmp_path / "Timer"
     assert main(["new", "library", str(library), "--pros"]) == 0
 
-    assert platform.fetched == [("rz-pros", "library", new.CHANNELS)]
-    assert files(library) == ["include/Timer/Timer.hpp", "pixi.toml", "recipe/recipe.yaml"]
-    assert (library / "recipe/recipe.yaml").read_text() == "name: timer\n"
+    assert (library / "src/Timer.cpp").read_text() == "// timer"
+    assert (library / "src/asset.bin").read_bytes() == b"\0{{name}}"
+    manifest = tomllib.loads((library / "pixi.toml").read_text())
+    assert manifest["environments"]["host"] == ["test"]
+    assert manifest["environments"]["pros"]["features"] == ["v5", "pros", "gcc"]
+    assert manifest["tool"]["v5"]["program"]["example"]["environment"] == "pros"
+    assert "rz-pros ~=4.2.3" == (library / "recipe/recipe.yaml").read_text()
+    assert platform.pixi[-1] == ["run", "-e", "pros", "v5-cmake", "configure", "--mode", "v5"]
+
+
+def test_library_toolchain_only_changes_development_environment(tmp_path, platform):
+    root = tmp_path / "Timer"
+    assert main(["new", "library", str(root), "--pros", "--toolchain", "v5-custom"]) == 0
+    manifest = tomllib.loads((root / "pixi.toml").read_text())
+    assert manifest["feature"]["custom"]["dependencies"] == {"v5-custom": "*"}
+    assert (root / "recipe/recipe.yaml").read_text() == "rz-pros ~=4.2.3"
 
 
 def test_creates_library_without_platform(tmp_path, platform, capsys):
     library = tmp_path / "Units"
     assert main(["new", "library", str(library)]) == 0
 
-    assert platform.fetched == [("v5-cmake", "library", new.CHANNELS)]
-    assert files(library) == ["include/Units/Units.hpp", "pixi.toml"]
-    assert capsys.readouterr().out.endswith("pixi run test\n")
-
-
-def test_project_needs_platform(tmp_path, platform):
-    with pytest.raises(SystemExit, match="a project needs a platform: use --pros"):
-        main(["new", "project", str(tmp_path / "robot")])
-    assert platform.fetched == []
+    assert tomllib.loads((library / "pixi.toml").read_text())["workspace"]["name"] == "Units"
+    assert capsys.readouterr().out.endswith("pixi run -e host test there.\n")
+    assert platform.pixi[-1] == ["run", "-e", "host", "v5-cmake", "configure", "--mode", "host"]
 
 
 def test_needs_kind(tmp_path, capsys):
@@ -52,40 +64,54 @@ def test_needs_kind(tmp_path, capsys):
     assert "invalid choice" in capsys.readouterr().err
 
 
-def test_channel_comes_first(tmp_path, platform):
-    assert main(["new", "project", str(tmp_path / "robot"), "--pros", "--channel", "file:///packages"]) == 0
+def test_channels_come_first_and_are_added_before_solving(tmp_path, platform):
+    channels = ["file:///packages", "file:///dependencies"]
+    assert main(["new", "library", str(tmp_path / "robot"), "--pros", "-c", channels[0], "-c", channels[1]]) == 0
 
-    assert platform.fetched[0][2] == ["file:///packages", *new.CHANNELS]
-    assert platform.pixi == [
-        ["workspace", "channel", "add", "--prepend", "--no-install", "file:///packages"], ["install"],
+    args = platform.execs[0]
+    assert args[:args.index("--")] == [
+        *(arg for channel in [*channels, *new.CHANNELS] for arg in ("--channel", channel)),
+        "--force-reinstall", "--spec", new.TEMPLATES_SPEC,
     ]
-
-
-def test_package_without_template(tmp_path, platform):
-    shutil.rmtree(platform.packages / "rz-pros" / "library")
-    with pytest.raises(SystemExit, match="rz-pros has no library template"):
-        main(["new", "library", str(tmp_path / "Timer"), "--pros"])
-    assert not (tmp_path / "Timer").exists()
+    assert platform.pixi == [
+        ["workspace", "channel", "prepend", "--no-install", "--", *channels],
+        ["install", "-e", "pros"],
+        ["run", "-e", "pros", "python", "-c", "import os; print(os.environ['CONDA_PREFIX'])"],
+        ["run", "-e", "pros", "v5-cmake", "configure", "--mode", "v5"],
+    ]
 
 
 def test_relative_path(tmp_path, platform, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    assert main(["new", "project", "robot", "--pros"]) == 0
-    assert (tmp_path / "robot" / "src" / "main.cpp").exists()
+    assert main(["new", "library", "robot", "--pros"]) == 0
+    assert (tmp_path / "robot" / "pixi.toml").exists()
 
 
 def test_into_empty_folder(tmp_path, platform):
     (tmp_path / "robot").mkdir()
-    assert main(["new", "project", str(tmp_path / "robot"), "--pros"]) == 0
+    assert main(["new", "library", str(tmp_path / "robot"), "--pros"]) == 0
     assert (tmp_path / "robot" / "pixi.toml").exists()
 
 
-def test_copies_files_that_are_not_text(tmp_path):
-    template = tmp_path / "template"
-    template.mkdir()
-    (template / "logo.bmp").write_bytes(b"\xff\xfe{{name}}")
-    new.copy_template(template, tmp_path / "robot", {"name": "robot"})
-    assert (tmp_path / "robot" / "logo.bmp").read_bytes() == b"\xff\xfe{{name}}"
+def test_render_template(tmp_path, platform):
+    source = platform.templates / "project"
+    (source / "{{name}}").mkdir()
+    (source / "empty").mkdir()
+    script = source / "{{name}}/{{package}}.sh"
+    script.write_text("echo {{name}}")
+    script.chmod(0o755)
+    (source / ".hidden").write_bytes(b"\0{{name}}")
+    root = tmp_path / "robot"
+    new.create_base("project", new.CHANNELS, root, "MyBot")
+    assert (root / "empty").is_dir()
+    assert (root / ".hidden").read_bytes() == b"\0{{name}}"
+    assert (root / "MyBot/mybot.sh").read_text() == "echo MyBot"
+    assert (root / "MyBot/mybot.sh").stat().st_mode & 0o100
+
+
+def test_create_without_template(tmp_path, platform):
+    with pytest.raises(SystemExit, match="missing unknown template"):
+        new.create_base("unknown", new.CHANNELS, tmp_path / "robot", "Robot")
 
 
 def test_rejects_invalid_name(tmp_path):
@@ -98,3 +124,8 @@ def test_rejects_non_empty_folder(tmp_path):
     (tmp_path / "robot" / "notes.txt").write_text("")
     with pytest.raises(SystemExit, match="is not empty"):
         main(["new", "project", str(tmp_path / "robot"), "--pros"])
+
+
+def test_missing_installed_library_starter(tmp_path, platform):
+    with pytest.raises(SystemExit, match="no installed library starter"):
+        main(["new", "library", str(tmp_path / "Timer"), "-p", "other-provider"])

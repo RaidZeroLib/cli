@@ -48,12 +48,12 @@ tests:
       run:
         - pixi
     script:
-      - pixi v5 new project Robot --pros
-      - cd Robot && pixi v5 build && test -f build/Robot.bin && cd ..
+      - pixi v5 new project Robot
+      - cd Robot && pixi v5 build robot && test -f build/pros/programs/robot.bin && pixi run -e host test && cd ..
       - pixi v5 new library Timer --pros
-      - cd Timer && pixi v5 build && cd ..
+      - cd Timer && pixi v5 build example && pixi run -e host test && cd ..
       - pixi v5 new library Units
-      - cd Units && pixi run test
+      - cd Units && pixi run -e host test
 
 about:
   homepage: https://github.com/RaidZeroLib/cli
