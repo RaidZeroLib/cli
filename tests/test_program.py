@@ -1,6 +1,6 @@
 import pytest
 
-from pixi_v5.program import Program
+from pixi_v5.program import Program, UploadSettings
 
 
 @pytest.fixture
@@ -33,32 +33,33 @@ after = "run"
 """)
     before = manifest.read_bytes()
     robot = Program.load("robot")
-    assert robot == Program(manifest.parent, "pros", "robot", "robot", 1, None, "", "screen")
+    assert robot == Program(manifest.parent, "pros", "robot", UploadSettings("robot"))
     practice = Program.load("practice")
-    assert practice == Program(manifest.parent, "pros", "robot", "Practice", 2, "robot", "Testing", "run")
+    assert practice == Program(manifest.parent, "pros", "robot", UploadSettings("Practice", 2, "robot", "Testing", "run"))
     assert robot.binary == practice.binary == manifest.parent / "build/pros/programs/robot.bin"
     assert robot.elf == practice.elf == robot.binary.with_suffix(".elf")
     assert manifest.read_bytes() == before
 
 
 @pytest.mark.parametrize("field,value", [
-    ("slot", True), ("slot", 9), ("target", "../other"), ("environment", "../host"),
+    ("slot", True), ("slot", 9), ("description", "two\nlines"),
     ("after", "bad"), ("name", 1), ("description", False), ("icon", 42),
 ])
-def test_invalid_fields(tmp_path, field, value):
-    settings = dict(environment="pros", target="robot", name="MyBot")
-    settings[field] = value
+def test_invalid_upload_settings(field, value):
     with pytest.raises(ValueError, match=field):
-        Program(tmp_path, **settings)
+        UploadSettings(**{"name": "MyBot", field: value})
 
 
 @pytest.mark.parametrize("table, diagnostic", [
+    ('[tool.v5.program.bad]\nenvironment = "../host"', "invalid environment"),
+    ('[tool.v5.program.bad]\nenvironment = "pros"\ntarget = "../other"', "invalid target"),
     ('[tool.v5.program.bad]\nport = "usb"', "port"),
     ('[tool.v5.program.bad]\nroot = "/tmp"', "root"),
     ('[tool.v5.program.bad]', "missing environment"),
     ('[tool.v5.program.bad]\nenvironment = "pros"\nslot = 0', "program.bad.*slot"),
     ('[tool.v5.program]\nbad = 1', "must be a TOML table"),
     ('[tool.v5]\nprogram = []', "expected a"),
+    ('[tool.v5.program.bad]\nenvironment = "pros"\nicon = "missing"', "program.bad.*unknown icon"),
     ('', "unknown program"),
 ])
 def test_invalid_manifest(manifest, table, diagnostic):

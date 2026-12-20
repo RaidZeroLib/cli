@@ -5,6 +5,30 @@ from pathlib import Path
 from typing import Self
 
 from . import project
+from .icons import ICONS
+
+
+@dataclass(frozen=True)
+class UploadSettings:
+    """Device settings shared by registered programs and standalone binaries."""
+
+    name: str
+    slot: int = 1
+    icon: str | None = None
+    description: str = ""
+    after: str = "screen"
+
+    def __post_init__(self) -> None:
+        if type(self.slot) is not int or not 1 <= self.slot <= 8:
+            raise ValueError("slot must be an integer from 1 to 8")
+        if self.after not in ("screen", "run", "none"):
+            raise ValueError("after must be screen, run or none")
+        if self.icon is not None and (not isinstance(self.icon, str) or self.icon not in ICONS):
+            raise ValueError(f"unknown icon {self.icon!r}. Choose from {', '.join(ICONS)}")
+        if not isinstance(self.name, str) or not isinstance(self.description, str):
+            raise ValueError("name and description must be strings")
+        if any(char in self.name + self.description for char in "\r\n\0"):
+            raise ValueError("program name and description must be single lines without null bytes")
 
 
 @dataclass(frozen=True)
@@ -14,25 +38,13 @@ class Program:
     root: Path
     environment: str
     target: str
-    name: str
-    slot: int = 1
-    icon: str | None = None
-    description: str = ""
-    after: str = "screen"
+    upload: UploadSettings
 
     def __post_init__(self) -> None:
         if not isinstance(self.environment, str) or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_-]*", self.environment):
             raise ValueError(f"invalid environment {self.environment!r}")
         if not isinstance(self.target, str) or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.+-]*", self.target):
             raise ValueError(f"invalid target {self.target!r}")
-        if type(self.slot) is not int or not 1 <= self.slot <= 8:
-            raise ValueError("slot must be an integer from 1 to 8")
-        if self.after not in ("screen", "run", "none"):
-            raise ValueError("after must be screen, run or none")
-        if self.icon is not None and not isinstance(self.icon, str):
-            raise ValueError("icon must be a string")
-        if not isinstance(self.name, str) or not isinstance(self.description, str):
-            raise ValueError("name and description must be strings")
 
     @property
     def binary(self) -> Path:
@@ -64,15 +76,17 @@ class Program:
         if not isinstance(settings, dict):
             raise ValueError(f"{section} must be a TOML table")
 
-        unknown = settings.keys() - {field.name for field in fields(cls) if field.name != "root"}
+        allowed = {"environment", "target"} | {field.name for field in fields(UploadSettings)}
+        unknown = settings.keys() - allowed
         if unknown:
             raise ValueError(f"{section}: unknown settings: {', '.join(sorted(unknown))}")
 
         if "environment" not in settings:
             raise ValueError(f"{section}: missing environment")
-        settings.setdefault("target", key)
+        environment = settings.pop("environment")
+        target = settings.pop("target", key)
         settings.setdefault("name", key)
         try:
-            return cls(root=root, **settings)
+            return cls(root, environment, target, UploadSettings(**settings))
         except ValueError as error:
             raise ValueError(f"{section}: {error}") from error
