@@ -1,3 +1,4 @@
+import asyncio
 import struct
 
 from pixi_v5 import transport, v5
@@ -20,19 +21,32 @@ class FakeV5:
         self.transfer = None
         self.output = b""
 
-    # The pyserial interface Connection uses
-    def reset_input_buffer(self):
+    def connect(self):
+        return v5.Connection(transport.Transport(*self.streams()))
+
+    def streams(self):
+        self.reader = asyncio.StreamReader()
+        self.transport = self
+        return self.reader, self
+
+    async def drain(self):
+        self.reader.feed_data(bytes(self.replies))
         self.replies.clear()
 
-    def read(self, count):
-        data, self.replies = bytes(self.replies[:count]), self.replies[count:]
-        return data
+    def is_closing(self):
+        return False
+
+    def abort(self):
+        self.reader.feed_eof()
+
+    async def wait_closed(self):
+        pass
 
     def write(self, request):
         assert request[:4] == transport.REQUEST_HEADER
         if request[4] == 0xA4:
             self._reply(bytes([0xAA, 0x55, 0xA4, 8, 1, 1, 0, 0, 0, self.product, 0x02 if self.paired else 0, 0]))
-            return len(request)
+            return
         assert request[4] == transport.EXTENDED
         assert transport.crc16(request) == 0
         command, length = request[5], request[6]
@@ -43,9 +57,8 @@ class FakeV5:
         assert len(request) == start + length + 2
         if command == self.nack:
             self._reply_extended(command, b"", ack=0xD2)
-            return len(request)
+            return
         self._reply_extended(command, self._handle(command, payload))
-        return len(request)
 
     def _handle(self, command, payload):
         if command == 0x10:
@@ -56,11 +69,12 @@ class FakeV5:
         elif command == 0x18:
             self.events.append(("stop",))
         elif command == 0x11:
-            fields = struct.unpack("<4B3I4s2I24s", payload)
+            fields = struct.unpack("<4B3I4si4s24s", payload)
+            assert fields[9] == bytes([1, 0, 0, 0])
             name = fields[10].rstrip(b"\0").decode()
             self.transfer = {"name": name, "kind": fields[7].rstrip(b"\0").decode(), "length": fields[4],
                              "crc": fields[6], "data": bytearray()}
-            return struct.pack("<H2I", self.window, fields[4], 0)
+            return struct.pack("<H2I", self.window, 3 * 1024 * 1024, 0)
         elif command == 0x13:
             (address,) = struct.unpack("<I", payload[:4])
             assert address == v5.PROGRAM_ADDRESS + len(self.transfer["data"])

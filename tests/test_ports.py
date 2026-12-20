@@ -1,5 +1,5 @@
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -37,11 +37,14 @@ def test_incomplete_brain_does_not_silently_select_controller(monkeypatch):
     assert ports.find_device("radio").wireless
 
 
-def test_connect_releases_system_port_on_error(monkeypatch):
-    port = MagicMock()
-    monkeypatch.setattr(ports.serial, "Serial", lambda *args, **kwargs: port)
+async def test_connect_releases_system_port_on_error(monkeypatch):
+    writer = MagicMock(wait_closed=AsyncMock())
+    writer.is_closing.return_value = False
+    connect = AsyncMock(return_value=(MagicMock(), writer))
+    monkeypatch.setattr(ports.serial_asyncio, "open_serial_connection", connect)
     with pytest.raises(OSError, match="upload failed"):
-        with ports.Device("system", "user").connect():
-            port.__exit__.assert_not_called()
+        async with ports.Device("system", "user").connect():
+            writer.transport.abort.assert_not_called()
             raise OSError("upload failed")
-    port.__exit__.assert_called_once()
+    writer.transport.abort.assert_called_once()
+    writer.wait_closed.assert_awaited_once()

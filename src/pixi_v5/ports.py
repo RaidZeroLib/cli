@@ -5,13 +5,14 @@ program's output. A controller shows up as one port that relays both to its pair
 """
 
 import sys
-from collections.abc import Generator
-from contextlib import contextmanager
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 
-import serial
+import serial_asyncio
 from serial.tools import list_ports
 
+from pixi_v5.transport import Transport
 from pixi_v5.v5 import Connection
 
 VEX_VENDOR_ID = 0x2888
@@ -28,11 +29,16 @@ class Device:
     def wireless(self) -> bool:
         return self.user is None
 
-    @contextmanager
-    def connect(self) -> Generator[Connection, None, None]:
+    @asynccontextmanager
+    async def connect(self) -> AsyncGenerator[Connection, None]:
         """Keep the system port open for the lifetime of this connection."""
-        with serial.Serial(self.system, 115200, timeout=0.05) as port:
-            yield Connection(port)
+        reader, writer = await serial_asyncio.open_serial_connection(url=self.system, baudrate=115200)
+        try:
+            yield Connection(Transport(reader, writer))
+        finally:
+            if not writer.is_closing():
+                writer.transport.abort()
+            await writer.wait_closed()
 
 
 def _device_id(port) -> str | None:

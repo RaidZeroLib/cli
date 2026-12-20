@@ -1,6 +1,8 @@
 """Build a registered program or upload an existing image directly."""
 
 import argparse
+import asyncio
+from contextlib import AsyncExitStack
 from dataclasses import fields, replace
 from pathlib import Path
 
@@ -24,7 +26,7 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
     parser.set_defaults(run=run)
 
 
-def run(args: argparse.Namespace) -> int:
+async def run(args: argparse.Namespace) -> int:
     if args.file is not None and args.definitions:
         raise ValueError("-D requires a program to build")
 
@@ -36,22 +38,29 @@ def run(args: argparse.Namespace) -> int:
     overrides = {key: value for key, value in vars(args).items() if key in options and value is not None}
     settings = replace(defaults, **overrides)
 
-    if program:
-        status = build.build(program, args.definitions)
-        if status:
-            return status
-
-    data = binary.read_bytes()
-    if not data:
-        raise ValueError(f"empty program binary: {binary}")
-
+    data = None if program else _read_binary(binary)
     device = ports.find_device(args.port)
-    print(f"Uploading {binary.name} to slot {settings.slot} via {device.system}")
-    with device.connect() as connection:
-        display_name = v5.upload_program(
+    async with AsyncExitStack() as resources:
+        async with asyncio.TaskGroup() as tasks:
+            if program:
+                tasks.create_task(build.build(program, args.definitions))
+            connection = await resources.enter_async_context(device.connect())
+            await resources.enter_async_context(connection.download_channel())
+
+        if data is None:
+            data = _read_binary(binary)
+        print(f"Uploading {binary.name} to slot {settings.slot} via {device.system}")
+        display_name = await v5.upload_program(
             connection, data, settings.slot, settings.name, description=settings.description,
             icon=ICONS[settings.icon or "robot"], after=v5.AfterUpload[settings.after.upper()], ide="pixi-v5",
         )
 
     print(f"Uploaded {display_name} to slot {settings.slot}")
     return 0
+
+
+def _read_binary(binary: Path) -> bytes:
+    data = binary.read_bytes()
+    if not data:
+        raise ValueError(f"empty program binary: {binary}")
+    return data
