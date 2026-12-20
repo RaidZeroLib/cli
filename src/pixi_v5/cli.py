@@ -1,4 +1,6 @@
 import argparse
+import subprocess
+import sys
 
 from pixi_v5 import __version__, build, new
 
@@ -12,4 +14,10 @@ def main(argv: list[str] | None = None) -> int:
     build.add_parser(commands)
 
     args = parser.parse_args(argv)
-    return args.run(args)
+    try:
+        return args.run(args)
+    except subprocess.CalledProcessError as error:
+        return error.returncode if error.returncode > 0 else 128 - error.returncode
+    except (ValueError, OSError) as error:
+        print(f"pixi v5: {error}", file=sys.stderr)
+        return 1

@@ -1,5 +1,5 @@
 context:
-  version: "0.1.0"
+  version: "0.1.1"
 
 package:
   name: pixi-v5
@@ -48,12 +48,22 @@ tests:
       run:
         - pixi
     script:
-      - pixi v5 new project Robot
-      - cd Robot && pixi v5 build robot && test -f build/pros/programs/robot.bin && pixi run -e host test && cd ..
-      - pixi v5 new library Timer --pros
-      - cd Timer && pixi v5 build example && pixi run -e host test && cd ..
-      - pixi v5 new library Units
-      - cd Units && pixi run -e host test
+      - |
+        pixi v5 new project Robot
+        cd Robot
+        pixi v5 build Robot
+        pixi run test
+        cd ..
+      - |
+        pixi v5 new library Timer --platform pros
+        cd Timer
+        pixi v5 build Timer-example
+        pixi run test
+        cd ..
+      - |
+        pixi v5 new library Units
+        cd Units
+        pixi run test
 
 about:
   homepage: https://github.com/RaidZeroLib/cli

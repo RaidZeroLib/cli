@@ -2,29 +2,70 @@
 
 Create, build, and upload VEX V5 robot programs with [Pixi](https://pixi.sh).
 
-## Create a PROS project
+## Create a project
 
 ```sh
 pixi v5 new project my-robot
 cd my-robot
-pixi v5 build robot
+pixi v5 build my-robot
 ```
 
-`pixi v5 new` installs the project's packages.
-`pixi v5 build robot` looks up the program in `[tool.v5.program.robot]` and builds in its Pixi environment.
-The PROS template writes its ELF and BIN to `build/pros/programs/`. Run `pixi run -e host test` for host tests.
+`pixi v5 new` installs dependencies and configures the project. By default, the program takes the
+project folder's name. `pixi v5 build my-robot` reads `[tool.v5.program.my-robot]` from `pixi.toml`
+and builds in the selected environment. Find the ELF and BIN files in `build/<environment>/programs/`.
 
-Pass repeatable CMake cache definitions with `pixi v5 build robot -DRZ_LOGGING=ON '-DRZ_LABEL:STRING=Practice bot'`.
-Definitions persist between builds in the selected environment. Pass a new value to change a setting, or use a fresh build tree to reset the cache.
+Run `pixi run test` for host tests.
+
+Use `--platform` and `--toolchain` to choose the platform and compiler. This command makes the defaults
+explicit and creates the same project as the first example.
+
+```sh
+pixi v5 new project my-robot --platform pros --toolchain v5-gcc
+```
+
+Use `--channel` to prepend a package channel. You can repeat it to add multiple channels.
+
+## Build options
+
+Pass CMake cache definitions with `-D`. For example, to set two options in one build, run
+
+```sh
+pixi v5 build my-robot -DRZ_LOGGING=ON '-DRZ_LABEL:STRING=Practice bot'
+```
+
+CMake remembers these settings for later builds in the same environment. Pass a new value to change a
+setting or start with a fresh build directory to reset the cache.
+
+## Program settings
+
+Each `[tool.v5.program.<key>]` table in `pixi.toml` selects a Pixi environment and stores the program's defaults.
+Only `environment` is required. The CMake target and display name both default to the program key.
+Two keys can select the same build with different device settings.
+
+```toml
+[tool.v5.program.practice]
+environment = "pros"
+target = "my-robot"
+name = "Practice"
+slot = 2
+icon = "robot"
+description = "Practice configuration"
+after = "run"
+```
+
+The default slot is 1 (valid slots are 1–8). The icon is unset and the description is empty by default.
+`after` accepts `screen` (default), `run`, or `none`. Build flags and connection options stay on the command line.
 
 ## Create a library
 
-| Command | Template | Use for |
-| --- | --- | --- |
-| `pixi v5 new library my-lib --platform pros` | `rz-pros` | Libraries that use PROS |
-| `pixi v5 new library my-lib` | `v5-templates` | Platform-independent libraries |
+| Command | Creates |
+| --- | --- |
+| `pixi v5 new library Timer` | A portable library |
+| `pixi v5 new library Timer --platform pros` | A platform library with a robot example |
 
-Run `pixi run -e host test` in either library template. Platform libraries test portable code on your computer and build the example with the V5 toolchain.
+Run `pixi run test` from either library's directory. For a platform library, build the example with
+`pixi v5 build Timer-example`. The `--toolchain` option selects the example's compiler. Consumers
+compile the library with their own project's toolchain.
 
 ## Development
 
@@ -35,16 +76,12 @@ pixi run test     # Run unit tests
 pixi run build    # Build pixi-v5 in output/ and test each template from the channel
 ```
 
-### Platform templates
+### Providing platform templates
 
-For a robot project or a platform library, the CLI combines the shared base from `v5-templates` with starter files
-from the installed platform at `share/<package>/templates/<kind>/`. Build a generated platform library's example with
-`pixi v5 build example`. Starter files may add to shared directories.
-Paths and text can use `{{name}}` for the project name and `{{package}}` for its lowercase form.
+Install starter files under `share/<package>/templates/project/` or `share/<package>/templates/library/`.
+The CLI renders `v5-templates` first, then applies the platform files. A matching path replaces the
+shared file in full, including `pixi.toml`. If you replace the manifest, keep the selected environment
+so the CLI can configure it.
 
-Use `--platform`, `--toolchain`, and repeatable `--channel` options to select packages and channels.
-For platform libraries, `--toolchain` selects the development compiler for the example.
-Both library recipes default to `v5-gcc` for V5 verification. Set `V5_TOOLCHAIN` before running
-`rattler-build build` to check another compatible compiler in a separate CI job. Platform libraries
-also use that compiler to configure packaging. Consumers compile the sources with their project's toolchain
-subject to the platform's compatibility requirements.
+Paths and text files support `{{name}}` (project name), `{{package}}` (lowercase project name),
+`{{platform}}`, `{{platform_package}}`, and `{{toolchain}}`.

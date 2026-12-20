@@ -1,68 +1,47 @@
-import json
 import os
 import subprocess
-import tomllib
+import sys
 from pathlib import Path
 
-# The preset every project builds for V5 with, in the folder pixi v5 upload looks in
-PRESET = "v5"
+CHANNELS = ["https://prefix.dev/ryan4253/raidzerolib", "https://prefix.dev/conda-forge"]
+# Use the CLI interpreter even when the selected environment contains only data.
+_PRINT_PREFIX = (sys.executable, "-I", "-S", "-c", "import os; print(os.environ['CONDA_PREFIX'])")
 
 
 def root() -> Path:
-    """The project folder the current folder is in, as find gives it: stops if there's none."""
-    folder = find()
-    if folder is None:
-        raise SystemExit("pixi v5: not inside a project (no folder with pixi.toml and CMakeLists.txt)")
-    return folder
-
-
-def find() -> Path | None:
-    """The project folder the current folder is in, if any: the nearest folder up from it with pixi.toml and
-    CMakeLists.txt."""
+    """Find the nearest V5 project containing the current directory."""
     start = Path.cwd()
-    for folder in [start, *start.parents]:
-        if (folder / "pixi.toml").exists() and (folder / "CMakeLists.txt").exists():
+    for folder in (start, *start.parents):
+        if (folder / "pixi.toml").is_file() and (folder / "CMakeLists.txt").is_file():
             return folder
-    return None
+    raise ValueError("not inside a V5 project")
 
 
-
-def has_task(root: Path, task: str) -> bool:
-    """Whether pixi.toml has the task, for the whole project or in a feature."""
-    manifest = tomllib.loads((root / "pixi.toml").read_text())
-    features = [manifest, *manifest.get("feature", {}).values()]
-    return any(task in feature.get("tasks", {}) for feature in features)
-
-
-def build_folder(root: Path) -> Path:
-    """The folder the v5 preset builds in: its binaryDir in CMakePresets.json, or build/ without one."""
-    path = root / "CMakePresets.json"
-    presets = json.loads(path.read_text()).get("configurePresets", []) if path.exists() else []
-    by_name = {preset.get("name"): preset for preset in presets}
-    pending = [PRESET]
-    while pending:
-        preset = by_name.get(pending.pop(0), {})
-        if "binaryDir" in preset:
-            folder = preset["binaryDir"].replace("${sourceDir}", str(root)).replace("${presetName}", PRESET)
-            # A relative binaryDir is relative to the project
-            return root / folder
-        inherits = preset.get("inherits", [])
-        pending += [inherits] if isinstance(inherits, str) else inherits
-    return root / "build"
+def pixi(root: Path | None, command: str, *args: str, capture: bool = False) -> subprocess.CompletedProcess:
+    """Run Pixi in a workspace, or without one for temporary environments."""
+    manifest = ["--manifest-path", str((root / "pixi.toml").resolve())] if root is not None else []
+    return subprocess.run(
+        ["pixi", command, *manifest, *args], cwd=root, check=True,
+        stdout=subprocess.PIPE if capture else None,
+    )
 
 
-def pixi(root: Path, command: str, *arguments: str, capture_output: bool = False) -> subprocess.CompletedProcess:
-    """Runs a pixi command on the project, such as run with the arguments build."""
-    manifest = str((root / "pixi.toml").resolve())
-    return subprocess.run(["pixi", command, "--manifest-path", manifest, *arguments], cwd=root, env=outside_pixi(),
-                          capture_output=capture_output)
+def _parse_prefix(result: subprocess.CompletedProcess, label: str) -> Path:
+    path = Path(os.fsdecode(result.stdout).strip())
+    if not path.is_absolute():
+        raise ValueError(f"could not locate the Pixi prefix for {label}")
+    return path
 
 
-def pixi_exec(arguments: list[str]) -> subprocess.CompletedProcess:
-    """Runs pixi exec: a command in a temporary environment."""
-    return subprocess.run(["pixi", "exec", *arguments], env=outside_pixi(), stdout=subprocess.PIPE)
+def get_environment_prefix(root: Path, environment: str) -> Path:
+    """Return the environment prefix. Pixi installs or updates the environment as needed."""
+    result = pixi(root, "run", "-e", environment, *_PRINT_PREFIX, capture=True)
+    return _parse_prefix(result, environment)
 
 
-def outside_pixi() -> dict[str, str]:
-    """The environment without pixi's variables, so pixi works on the project, not on the one pixi v5 may run in."""
-    return {name: value for name, value in os.environ.items() if not name.startswith("PIXI_")}
+def install_temporary_package(package: str, channels: list[str]) -> Path:
+    """Install a package in a temporary Pixi environment and return its prefix."""
+    flags = [arg for channel in [*channels, *CHANNELS] for arg in ("--channel", channel)]
+    result = pixi(None, "exec", *flags, "--force-reinstall", "--spec", package, "--",
+                  *_PRINT_PREFIX, capture=True)
+    return _parse_prefix(result, package)

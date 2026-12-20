@@ -1,0 +1,78 @@
+import re
+import tomllib
+from dataclasses import dataclass, fields
+from pathlib import Path
+from typing import Self
+
+from . import project
+
+
+@dataclass(frozen=True)
+class Program:
+    """A resolved [tool.v5.program.<key>] entry, shared by build and device commands."""
+
+    root: Path
+    environment: str
+    target: str
+    name: str
+    slot: int = 1
+    icon: str | None = None
+    description: str = ""
+    after: str = "screen"
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.environment, str) or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_-]*", self.environment):
+            raise ValueError(f"invalid environment {self.environment!r}")
+        if not isinstance(self.target, str) or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.+-]*", self.target):
+            raise ValueError(f"invalid target {self.target!r}")
+        if type(self.slot) is not int or not 1 <= self.slot <= 8:
+            raise ValueError("slot must be an integer from 1 to 8")
+        if self.after not in ("screen", "run", "none"):
+            raise ValueError("after must be screen, run or none")
+        if self.icon is not None and not isinstance(self.icon, str):
+            raise ValueError("icon must be a string")
+        if not isinstance(self.name, str) or not isinstance(self.description, str):
+            raise ValueError("name and description must be strings")
+
+    @property
+    def binary(self) -> Path:
+        return self.root / "build" / self.environment / "programs" / f"{self.target}.bin"
+
+    @property
+    def elf(self) -> Path:
+        return self.binary.with_suffix(".elf")
+
+    @classmethod
+    def load(cls, key: str) -> Self:
+        root = project.root()
+        try:
+            manifest = tomllib.loads((root / "pixi.toml").read_text(encoding="utf-8"))
+        except tomllib.TOMLDecodeError as error:
+            raise ValueError(f"invalid pixi.toml: {error}") from error
+
+        section = f"[tool.v5.program.{key}]"
+        programs = {}
+        try:
+            programs = manifest["tool"]["v5"]["program"]
+            settings = programs[key]
+        except KeyError:
+            available = ", ".join(sorted(programs)) or "(none)"
+            raise ValueError(f"unknown program {key!r}. Available programs: {available}") from None
+        except TypeError:
+            raise ValueError(f"expected a {section} table") from None
+
+        if not isinstance(settings, dict):
+            raise ValueError(f"{section} must be a TOML table")
+
+        unknown = settings.keys() - {field.name for field in fields(cls) if field.name != "root"}
+        if unknown:
+            raise ValueError(f"{section}: unknown settings: {', '.join(sorted(unknown))}")
+
+        if "environment" not in settings:
+            raise ValueError(f"{section}: missing environment")
+        settings.setdefault("target", key)
+        settings.setdefault("name", key)
+        try:
+            return cls(root=root, **settings)
+        except ValueError as error:
+            raise ValueError(f"{section}: {error}") from error
