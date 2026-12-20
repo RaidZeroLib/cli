@@ -1,4 +1,5 @@
 import argparse
+import asyncio
 import subprocess
 import sys
 
@@ -16,9 +17,14 @@ def main(argv: list[str] | None = None) -> int:
 
     args = parser.parse_args(argv)
     try:
-        return args.run(args)
-    except subprocess.CalledProcessError as error:
-        return error.returncode if error.returncode > 0 else 128 - error.returncode
-    except (ValueError, OSError, v5.V5Error) as error:
-        print(f"pixi v5: {error}", file=sys.stderr)
-        return 1
+        return asyncio.run(args.run(args))
+    except* (ValueError, OSError, v5.V5Error) as errors:
+        for error in errors.exceptions:
+            print(f"pixi v5: {error}", file=sys.stderr)
+        status = 1
+    except* subprocess.CalledProcessError as errors:
+        code = errors.exceptions[0].returncode
+        status = code if code > 0 else 128 - code
+    except* KeyboardInterrupt:
+        status = 130
+    return status

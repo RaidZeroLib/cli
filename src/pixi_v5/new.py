@@ -23,7 +23,7 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
     parser.set_defaults(run=run)
 
 
-def run(args: argparse.Namespace) -> int:
+async def run(args: argparse.Namespace) -> int:
     root = args.path.resolve()
     if args.path.is_symlink() or (root.exists() and (not root.is_dir() or any(root.iterdir()))):
         raise ValueError(f"{args.path} is not empty")
@@ -41,20 +41,20 @@ def run(args: argparse.Namespace) -> int:
         template_name = "library-host"
         environment = "host"
 
-    def apply_template(prefix: Path, package: str) -> None:
+    async def apply_template(prefix: Path, package: str) -> None:
         source = template.locate(prefix, package, template_name)
         template.render_files(source, root, placeholders)
         if args.channel and (source / "pixi.toml").is_file():
-            project.pixi(root, "workspace", "channel", "prepend", "--no-install", "--", *args.channel)
+            await project.pixi(root, "workspace", "channel", "prepend", "--no-install", "--", *args.channel)
 
-    temporary_prefix = project.install_temporary_package("v5-templates", args.channel)
-    apply_template(temporary_prefix, "v5-templates")
+    temporary_prefix = await project.install_temporary_package("v5-templates", args.channel)
+    await apply_template(temporary_prefix, "v5-templates")
 
     if args.platform:
-        project_prefix = project.get_environment_prefix(root, environment)
-        apply_template(project_prefix, placeholders["platform_package"])
+        project_prefix = await project.get_environment_prefix(root, environment)
+        await apply_template(project_prefix, placeholders["platform_package"])
 
-    project.pixi(root, "run", "-e", environment, "v5-cmake", "configure")
+    await project.pixi(root, "run", "-e", environment, "v5-cmake", "configure")
 
     next_command = {"project": f"v5 build {name}", "library": f"v5 build {name}-example", "library-host": "run test"}
     print(f"Created {name} in {args.path}. Run pixi {next_command[template_name]} there.")

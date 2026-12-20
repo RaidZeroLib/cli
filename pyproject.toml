@@ -4,7 +4,7 @@ dynamic = ["version"]
 description = "Create, build and upload VEX V5 robot programs"
 license = "MIT"
 requires-python = ">=3.11"
-dependencies = ["pyserial"]
+dependencies = ["pyserial", "pyserial-asyncio>=0.6"]
 
 [project.scripts]
 pixi-v5 = "pixi_v5.cli:main"
@@ -16,3 +16,7 @@ build-backend = "hatchling.build"
 [tool.hatch.version]
 path = "recipe/recipe.yaml"
 pattern = 'version: "(?P<version>[^"]+)"'
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"

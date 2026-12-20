@@ -1,11 +1,12 @@
 """V5 device commands, radio management, and program transfers."""
 
+import asyncio
 import gzip
 import logging
 import struct
 import time
-from collections.abc import Generator, Iterator
-from contextlib import contextmanager, suppress
+from collections.abc import AsyncGenerator, Iterator
+from contextlib import asynccontextmanager, suppress
 from datetime import datetime
 from enum import IntEnum
 from functools import cache
@@ -21,8 +22,8 @@ FILE_UPLOAD = 1
 FLASH = 1
 USER_VENDOR = 1
 FILE_OVERWRITE = 1
-FILE_VERSION = 0x01000000
-VEX_EPOCH = datetime(2000, 1, 1)
+FILE_VERSION = bytes((1, 0, 0, 0))  # major, minor, build, beta
+VEX_EPOCH = 946684800  # 2000-01-01 00:00 UTC
 MAX_CHUNK_SIZE = 4096
 
 PRODUCT_FIELDS = struct.Struct("<5xBB")  # Product and flags after the version fields.
@@ -93,40 +94,40 @@ def _chunk_payloads(data: bytes, size: int) -> Iterator[bytes]:
 
 
 class Connection:
-    """A V5 brain or controller on an open serial port."""
+    """A V5 brain or controller. Concurrent commands are not supported."""
 
-    def __init__(self, port, timeout: float = 0.1, attempts: int = 3):
-        self._transport = Transport(port, timeout, attempts)
+    def __init__(self, transport: Transport):
+        self._transport = transport
         self._wireless = False
 
-    def product(self) -> tuple[Product, bool]:
+    async def product(self) -> tuple[Product, bool]:
         """Return the product type and whether the controller is paired with a brain."""
-        reply = self._transport.simple(Command.PRODUCT)
+        reply = await self._transport.simple(Command.PRODUCT)
         if len(reply) < PRODUCT_FIELDS.size:
             raise V5Error("incomplete product reply")
         product, flags = PRODUCT_FIELDS.unpack_from(reply)
         return Product(product), bool(flags & PAIRED_FLAG)
 
-    def radio_channel(self) -> int:
+    async def radio_channel(self) -> int:
         """Return the current radio channel number."""
-        status = self._transport.extended(Command.RADIO_STATUS)
+        status = await self._transport.extended(Command.RADIO_STATUS)
         if len(status) < RADIO_STATUS.size:
             raise V5Error("incomplete radio status")
         _, _, _, channel, _ = RADIO_STATUS.unpack_from(status)
         return channel
 
-    def switch_radio(self, download: bool) -> None:
+    async def switch_radio(self, download: bool) -> None:
         """Request download or pit mode without waiting for the radio to reconnect."""
-        self._transport.extended(Command.RADIO, struct.pack("<2B", RADIO_CONTROL, int(download)))
+        await self._transport.extended(Command.RADIO, struct.pack("<2B", RADIO_CONTROL, int(download)))
 
-    @contextmanager
-    def download_channel(self) -> Generator[None, None, None]:
+    @asynccontextmanager
+    async def download_channel(self) -> AsyncGenerator[None, None]:
         """Temporarily enable the download channel and pipelined writes for a paired controller."""
         if self._wireless:
             yield
             return
 
-        product, paired = self.product()
+        product, paired = await self.product()
         if product != Product.CONTROLLER:
             yield
             return
@@ -134,90 +135,90 @@ class Connection:
             raise V5Error("the controller is not connected to a brain")
 
         with self._transport.timing(timeout=WIRELESS_TIMEOUT):
-            needs_switch = self.radio_channel() != DOWNLOAD_CHANNEL
+            needs_switch = await self.radio_channel() != DOWNLOAD_CHANNEL
             try:
                 if needs_switch:
-                    self.switch_radio(download=True)
-                    self._wait_for_download_channel()
+                    await self.switch_radio(download=True)
+                    await self._wait_for_download_channel()
                 self._wireless = True
                 yield
             finally:
                 self._wireless = False
                 if needs_switch:
                     try:
-                        self.switch_radio(download=False)
+                        await self.switch_radio(download=False)
                     except (V5Error, OSError) as error:
                         logging.getLogger(__name__).warning("Could not restore the pit channel: %s", error)
 
-    def stop_program(self) -> None:
+    async def stop_program(self) -> None:
         """Stop the program running on the brain."""
-        self._transport.extended(Command.PROGRAM, struct.pack("<2B24s", USER_VENDOR, PROGRAM_STOP, b""))
+        await self._transport.extended(Command.PROGRAM, struct.pack("<2B24s", USER_VENDOR, PROGRAM_STOP, b""))
 
-    def write_file(self, name: str, data: bytes, kind: str, after: AfterUpload = AfterUpload.NONE) -> None:
+    async def write_file(self, name: str, data: bytes, kind: str, after: AfterUpload = AfterUpload.NONE) -> None:
         """Write a file to the brain's flash and perform the requested action on completion."""
-        window = self._begin_file(name, data, kind)
+        window = await self._begin_file(name, data, kind)
         if self._wireless and window >= WIRELESS_CHUNK * WIRELESS_DEPTH and len(data) > window:
             try:
-                self._transport.pipeline(Command.FILE_WRITE, _chunk_payloads(data, WIRELESS_CHUNK), depth=WIRELESS_DEPTH)
+                chunks = _chunk_payloads(data, WIRELESS_CHUNK)
+                await self._transport.pipeline(Command.FILE_WRITE, chunks, depth=WIRELESS_DEPTH)
             except V5Error:
                 # ACKs carry no address, so retry the entire file once with sequential writes.
-                self._abort_transfer()
-                window = self._begin_file(name, data, kind)
-                self._write_sequential(data, window)
+                await self._abort_transfer()
+                window = await self._begin_file(name, data, kind)
+                await self._write_sequential(data, window)
         else:
-            self._write_sequential(data, window)
-        self._finish_file(after, len(data))
+            await self._write_sequential(data, window)
+        await self._finish_file(after, len(data))
 
-    def read_user_output(self) -> bytes:
+    async def read_user_output(self) -> bytes:
         """Read program output relayed by the controller. For wired brains, use the user port."""
-        reply = self._transport.extended(Command.USER_OUTPUT, struct.pack("<2B", STDIO_CHANNEL, 64))
+        reply = await self._transport.extended(Command.USER_OUTPUT, struct.pack("<2B", STDIO_CHANNEL, 64))
         return reply[1:]  # Skip the echoed channel ID.
 
-    def _wait_for_download_channel(self) -> None:
+    async def _wait_for_download_channel(self) -> None:
         # Pairing can be reported several seconds before the download channel is ready.
-        deadline = time.monotonic() + RADIO_SWITCH_TIMEOUT
-        with self._transport.timing(timeout=RADIO_PROBE_TIMEOUT, attempts=1):
-            while time.monotonic() < deadline:
-                time.sleep(RADIO_POLL_INTERVAL)
-                try:
-                    if self.radio_channel() == DOWNLOAD_CHANNEL:
-                        return
-                except V5Error:
-                    continue  # The radio goes silent while switching channels.
-        raise V5Error("the controller did not reconnect on the download channel")
+        try:
+            async with asyncio.timeout(RADIO_SWITCH_TIMEOUT):
+                with self._transport.timing(timeout=RADIO_PROBE_TIMEOUT, attempts=1):
+                    while True:
+                        await asyncio.sleep(RADIO_POLL_INTERVAL)
+                        # The radio goes silent while switching channels.
+                        with suppress(V5Error):
+                            if await self.radio_channel() == DOWNLOAD_CHANNEL:
+                                return
+        except TimeoutError as error:
+            raise V5Error("the controller did not reconnect on the download channel") from error
 
-    def _begin_file(self, name: str, data: bytes, kind: str) -> int:
-        timestamp = int((datetime.now() - VEX_EPOCH).total_seconds())
+    async def _begin_file(self, name: str, data: bytes, kind: str) -> int:
+        timestamp = int(time.time()) - VEX_EPOCH
         start = struct.pack(
-            "<4B3I4s2I24s",
+            "<4B3I4si4s24s",
             FILE_UPLOAD, FLASH, USER_VENDOR, FILE_OVERWRITE,
             len(data), PROGRAM_ADDRESS, crc32(data),
             kind.encode(), timestamp, FILE_VERSION, name.encode(),
         )
-        reply = self._transport.extended(Command.FILE_INIT, start, timeout=self._transport.timeout * 5)
+        reply = await self._transport.extended(Command.FILE_INIT, start, timeout=self._transport.timeout * 5)
         if len(reply) != struct.calcsize("<H2I"):
             raise V5Error("invalid file transfer reply")
-        window, capacity, _ = struct.unpack("<H2I", reply)
-        if capacity < len(data):
-            raise V5Error(f"insufficient space for {name} ({capacity} of {len(data)} bytes)")
+        window, _, _ = struct.unpack("<H2I", reply)
         chunk = min(window, MAX_CHUNK_SIZE) // 4 * 4
         if not chunk:
             raise V5Error(f"invalid transfer window: {window}")
         return chunk
 
-    def _write_sequential(self, data: bytes, window: int) -> None:
+    async def _write_sequential(self, data: bytes, window: int) -> None:
         for payload in _chunk_payloads(data, window):
-            self._transport.extended(Command.FILE_WRITE, payload)
+            await self._transport.extended(Command.FILE_WRITE, payload)
 
-    def _abort_transfer(self) -> None:
+    async def _abort_transfer(self) -> None:
         # Allow several radio round trips for outstanding replies before FILE_EXIT clears the buffer.
-        time.sleep(ACK_DRAIN_DELAY)
+        await asyncio.sleep(ACK_DRAIN_DELAY)
         with suppress(V5Error):  # The brain may already have aborted the transfer.
-            self._transport.extended(Command.FILE_EXIT, bytes([AfterUpload.NONE]))
+            await self._transport.extended(Command.FILE_EXIT, bytes([AfterUpload.NONE]))
 
-    def _finish_file(self, after: AfterUpload, length: int) -> None:
+    async def _finish_file(self, after: AfterUpload, length: int) -> None:
         # Budget one second per 200,000 bytes for flash writes, with a one-second minimum.
-        self._transport.extended(Command.FILE_EXIT, bytes([after]), timeout=max(length / 200_000, 1.0))
+        await self._transport.extended(Command.FILE_EXIT, bytes([after]), timeout=max(length / 200_000, 1.0))
 
 
 def program_ini(name: str, slot: int, description: str, icon: str, ide: str) -> str:
@@ -229,7 +230,7 @@ def program_ini(name: str, slot: int, description: str, icon: str, ide: str) -> 
     )
 
 
-def upload_program(
+async def upload_program(
     connection: Connection,
     binary: bytes,
     slot: int,
@@ -240,14 +241,13 @@ def upload_program(
     description: str = "",
     after: AfterUpload = AfterUpload.SCREEN,
 ) -> str:
-    """Upload to slot 1-8 and return the name written to the brain."""
+    """Upload on the current channel and return the name written to the brain."""
     display_name = name[:MAX_DISPLAY_NAME_LENGTH]
     metadata = program_ini(display_name, slot, description, icon, ide).encode()
     compressed = gzip.compress(binary, mtime=0)
 
-    with connection.download_channel():
-        connection.stop_program()
-        connection.write_file(f"slot_{slot}.ini", metadata, "ini")
-        connection.write_file(f"slot_{slot}.bin", compressed, "bin", after)
+    await connection.stop_program()
+    await connection.write_file(f"slot_{slot}.ini", metadata, "ini")
+    await connection.write_file(f"slot_{slot}.bin", compressed, "bin", after)
 
     return display_name

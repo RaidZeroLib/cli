@@ -6,6 +6,8 @@ platforms = ["linux-64"]
 [dependencies]
 python = ">=3.11"
 pyserial = "*"
+pyserial-asyncio = ">=0.6"
+pytest-asyncio = "*"
 pytest = "*"
 rattler-build = ">=0.81,<0.82"
 

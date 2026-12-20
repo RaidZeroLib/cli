@@ -1,6 +1,6 @@
+import asyncio
 import gzip
 import subprocess
-from contextlib import nullcontext
 
 import pytest
 
@@ -15,11 +15,11 @@ def brain(monkeypatch):
     monkeypatch.setattr(ports, "find_devices", lambda port: [device])
     brain = FakeV5()
 
-    def connect(port, *args, **kwargs):
-        assert port == device.system
-        return nullcontext(brain)
+    async def connect(url, baudrate):
+        assert url == device.system
+        return brain.streams()
 
-    monkeypatch.setattr(ports.serial, "Serial", connect)
+    monkeypatch.setattr(ports.serial_asyncio, "open_serial_connection", connect)
     return brain
 
 
@@ -63,7 +63,7 @@ def test_file_bypasses_workspace_and_build(workspace, pixi, brain):
 
 
 def test_failed_build_never_uploads_stale_binary(workspace, monkeypatch, brain):
-    def fail(*args):
+    async def fail(*args):
         raise subprocess.CalledProcessError(7, args)
 
     monkeypatch.setattr(project, "pixi", fail)
@@ -94,3 +94,40 @@ def test_reports_actual_display_name_and_allows_empty_description(workspace, pix
     assert f"name={name[:23]}\n" in ini
     assert "description=\n" in ini
     assert f"Uploaded {name[:23]} to slot 3" in capsys.readouterr().out
+
+
+def test_unpaired_controller_cancels_build(workspace, monkeypatch, brain, capsys):
+    brain.product = v5.Product.CONTROLLER
+    brain.paired = False
+    cancelled = False
+
+    async def build(*args):
+        nonlocal cancelled
+        try:
+            await asyncio.wait_for(asyncio.Event().wait(), timeout=2)
+        finally:
+            cancelled = True
+
+    monkeypatch.setattr(project, "pixi", build)
+    assert main(["upload", "practice"]) == 1
+    assert "not connected to a brain" in capsys.readouterr().err
+    assert cancelled
+    assert not brain.events
+
+
+def test_build_failure_during_radio_switch_restores_pit(workspace, monkeypatch, brain):
+    brain.product = v5.Product.CONTROLLER
+    switching = asyncio.Event()
+
+    async def wait_for_radio(self):
+        switching.set()
+        await asyncio.wait_for(asyncio.Event().wait(), timeout=2)
+
+    async def fail(*args):
+        await asyncio.wait_for(switching.wait(), timeout=1)
+        raise subprocess.CalledProcessError(7, args)
+
+    monkeypatch.setattr(v5.Connection, "_wait_for_download_channel", wait_for_radio)
+    monkeypatch.setattr(project, "pixi", fail)
+    assert main(["upload", "practice"]) == 7
+    assert brain.events == [("radio", "download"), ("radio", "pit")]

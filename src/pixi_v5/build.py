@@ -16,13 +16,14 @@ def add_definitions(parser: argparse.ArgumentParser) -> None:
                         metavar="KEY[:TYPE]=VALUE", help="set a CMake cache entry (repeatable)")
 
 
-def run(args: argparse.Namespace) -> int:
+async def run(args: argparse.Namespace) -> int:
     program = Program.load(args.program)
-    return build(program, args.definitions)
+    await build(program, args.definitions)
+    return 0
 
 
-def build(program: Program, definitions: list[str]) -> int:
-    return project.pixi(
+async def build(program: Program, definitions: list[str]) -> None:
+    await project.pixi(
         program.root, "run", "-e", program.environment, "v5-build", program.target,
         *(f"-D{item}" for item in definitions),
-    ).returncode
+    )

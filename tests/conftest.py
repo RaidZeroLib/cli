@@ -1,4 +1,3 @@
-import subprocess
 from types import SimpleNamespace
 
 import pytest
@@ -12,10 +11,10 @@ def pixi(tmp_path, monkeypatch):
     mock = SimpleNamespace(commands=[], temporary_prefix=tmp_path / "temporary prefix",
                            project_prefix=tmp_path / "project prefix")
 
-    def run(root, command, *args, capture=False):
+    async def run(root, command, *args, capture=False):
         mock.commands.append([command, *args])
         prefix = mock.temporary_prefix if root is None else mock.project_prefix
-        return subprocess.CompletedProcess([], 0, stdout=bytes(prefix) if capture else None)
+        return bytes(prefix) if capture else b""
 
     monkeypatch.setattr(project, "pixi", run)
     return mock

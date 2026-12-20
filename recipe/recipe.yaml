@@ -31,6 +31,7 @@ requirements:
   run:
     - python >=3.11
     - pyserial
+    - pyserial-asyncio >=0.6
 
 tests:
   - python:
@@ -39,9 +40,11 @@ tests:
   - files:
       source:
         - tests/
+        - pyproject.toml
     requirements:
       run:
         - pytest
+        - pytest-asyncio
     script:
       - pytest tests
   - requirements:

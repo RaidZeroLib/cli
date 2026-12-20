@@ -1,5 +1,5 @@
-import subprocess
 import tomllib
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -84,11 +84,9 @@ def test_relative_path_to_empty_folder(tmp_path, templates, monkeypatch):
 
 
 def test_pixi_failure_stops_creation(tmp_path, monkeypatch):
-    def fail(args, **kwargs):
-        assert kwargs["check"]
-        raise subprocess.CalledProcessError(7, args)
-
-    monkeypatch.setattr(project.subprocess, "run", fail)
+    process = AsyncMock(returncode=7)
+    process.communicate.return_value = (b"", None)
+    monkeypatch.setattr(project.asyncio, "create_subprocess_exec", AsyncMock(return_value=process))
     root = tmp_path / "robot"
     assert main(["new", "project", str(root)]) == 7
     assert not root.exists()
