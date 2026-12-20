@@ -40,7 +40,7 @@ def run(args: argparse.Namespace) -> int:
         status = build.build(program, args.definitions)
         if status:
             return status
-    
+
     data = binary.read_bytes()
     if not data:
         raise ValueError(f"empty program binary: {binary}")
@@ -52,6 +52,6 @@ def run(args: argparse.Namespace) -> int:
             connection, data, settings.slot, settings.name, description=settings.description,
             icon=ICONS[settings.icon or "robot"], after=v5.AfterUpload[settings.after.upper()], ide="pixi-v5",
         )
-    
+
     print(f"Uploaded {display_name} to slot {settings.slot}")
     return 0

@@ -69,13 +69,13 @@ class Transport:
         """Temporarily adjust reply timing on this port."""
         if attempts is not None and attempts < 1:
             raise ValueError("attempts must be positive")
-        
+
         previous = self.timeout, self.attempts
 
         self.timeout = timeout
         if attempts is not None:
             self.attempts = attempts
-        
+
         try:
             yield
         finally:
@@ -118,13 +118,13 @@ class Transport:
     def _check_reply(command: IntEnum, reply: bytes) -> bytes:
         if len(reply) < 4:
             raise V5Error("incomplete extended reply")
-        
+
         if reply[0] != command:
             raise V5Error(f"reply to command {reply[0]:#04x} instead of {command:#04x}")
-        
+
         if reply[1] != ACK:
             raise V5Error(f"{command.name} failed: {NACKS.get(reply[1], f'error {reply[1]:#04x}')}")
-        
+
         return reply[2:-2]
 
     def _transact(self, command: IntEnum, request: bytes, reply_command: int, timeout: float | None) -> bytes:
@@ -147,26 +147,26 @@ class Transport:
         while matched < len(REPLY_HEADER):
             if time.monotonic() > deadline:
                 raise V5Error(f"no reply within {timeout:.1f} s")
-            
+
             byte = self._port.read(1)
             if byte:
                 matched = matched + 1 if byte[0] == REPLY_HEADER[matched] else int(byte[0] == REPLY_HEADER[0])
-        
+
         raw = bytearray(REPLY_HEADER) + self._read(2)
 
         length = raw[3]
         if raw[2] == EXTENDED and length & 0x80:
             raw += self._read(1)
             length = (length & 0x7F) << 8 | raw[4]
-        
+
         payload = self._read(length)
         raw += payload
         if raw[2] != expected_command:
             raise V5Error(f"reply to command {raw[2]:#04x} instead of {expected_command:#04x}")
-        
+
         if expected_command == EXTENDED and crc16(bytes(raw)) != 0:
             raise V5Error("reply failed its CRC check")
-        
+
         return payload
 
     def _write(self, data: bytes) -> None:
