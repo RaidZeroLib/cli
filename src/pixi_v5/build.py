@@ -24,6 +24,6 @@ async def run(args: argparse.Namespace) -> int:
 
 async def build(program: Program, definitions: list[str]) -> None:
     await project.pixi(
-        program.root, "run", "-e", program.environment, "v5-build", program.target,
+        program.root, "run", "-e", program.environment, "v5-cmake", "build", program.target,
         *(f"-D{item}" for item in definitions),
     )
