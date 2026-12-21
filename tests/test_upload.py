@@ -7,16 +7,21 @@ import pytest
 from fake_v5 import FakeV5
 from pixi_v5 import ports, project, v5
 from pixi_v5.cli import main
+from pixi_v5.protocol import AfterUpload, Command, Product
 
 
 @pytest.fixture
 def brain(monkeypatch):
-    device = ports.Device("system", "user")
-    monkeypatch.setattr(ports, "find_devices", lambda port: [device])
     brain = FakeV5()
 
+    def devices(port):
+        user = None if brain.product == Product.CONTROLLER else "user"
+        return [ports.Device("system", user)]
+
+    monkeypatch.setattr(ports, "find_devices", devices)
+
     async def connect(url, baudrate):
-        assert url == device.system
+        assert url == "system"
         return brain.streams()
 
     monkeypatch.setattr(ports.serial_asyncio, "open_serial_connection", connect)
@@ -49,9 +54,10 @@ def test_upload_builds_selected_target_and_overrides_slot(workspace, pixi, brain
     assert pixi.commands == [["run", "-e", "custom", "v5-build", "robot", "-DA=1", "-DA=2"]]
     _, binary, after = brain.files["slot_5.bin"]
     assert gzip.decompress(binary) == b"selected"
-    assert after == v5.AfterUpload.RUN
+    assert after == AfterUpload.RUN
     ini = brain.files["slot_5.ini"][1]
     assert b"name=Practice\nslot=4\nicon=USER003x.bmp" in ini
+    assert b"ide=pixi-v5\n" in ini
     assert b"description=Test bot\n" in ini
 
 
@@ -87,17 +93,19 @@ def test_reports_device_error(workspace, brain, capsys):
     assert not brain.files
 
 
-def test_reports_actual_display_name_and_allows_empty_description(workspace, pixi, brain, capsys):
+def test_preserves_name_and_allows_empty_description(workspace, pixi, brain, capsys):
     name = "Long program name for a competition"
-    assert main(["upload", "practice", "--name", name, "--description", ""]) == 0
+    assert main(["upload", "practice", "--name", name, "--description", "", "--icon", "x", "--after", "none"]) == 0
+    assert brain.files["slot_3.bin"][2] == AfterUpload.NONE
     ini = brain.files["slot_3.ini"][1].decode()
-    assert f"name={name[:23]}\n" in ini
+    assert f"name={name}\n" in ini
+    assert "icon=USER001x.bmp\n" in ini
     assert "description=\n" in ini
-    assert f"Uploaded {name[:23]} to slot 3" in capsys.readouterr().out
+    assert f"Uploaded {name} to slot 3" in capsys.readouterr().out
 
 
 def test_unpaired_controller_cancels_build(workspace, monkeypatch, brain, capsys):
-    brain.product = v5.Product.CONTROLLER
+    brain.product = Product.CONTROLLER
     brain.paired = False
     cancelled = False
 
@@ -116,7 +124,7 @@ def test_unpaired_controller_cancels_build(workspace, monkeypatch, brain, capsys
 
 
 def test_build_failure_during_radio_switch_restores_pit(workspace, monkeypatch, brain):
-    brain.product = v5.Product.CONTROLLER
+    brain.product = Product.CONTROLLER
     switching = asyncio.Event()
 
     async def wait_for_radio(self):
@@ -131,3 +139,12 @@ def test_build_failure_during_radio_switch_restores_pit(workspace, monkeypatch, 
     monkeypatch.setattr(project, "pixi", fail)
     assert main(["upload", "practice"]) == 7
     assert brain.events == [("radio", "download"), ("radio", "pit")]
+
+
+def test_direct_upload_needs_no_file_queries(workspace, brain):
+    brain.nack = Command.FILE_INFO
+    binary = workspace / "robot.bin"
+    assert main(["upload", "--file", str(binary)]) == 0
+    assert brain.events == [("stop",), ("file", "slot_1.ini"), ("file", "slot_1.bin")]
+    kind, data, after = brain.files["slot_1.bin"]
+    assert (kind, gzip.decompress(data), after) == ("bin", binary.read_bytes(), AfterUpload.SCREEN)

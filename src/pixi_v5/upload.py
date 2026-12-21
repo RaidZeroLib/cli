@@ -2,13 +2,16 @@
 
 import argparse
 import asyncio
+import gzip
 from contextlib import AsyncExitStack
 from dataclasses import fields, replace
+from datetime import datetime
 from pathlib import Path
 
 from pixi_v5 import build, ports, v5
-from pixi_v5.icons import ICONS
 from pixi_v5.program import Program, UploadSettings
+from pixi_v5.protocol import FLASH_LIMIT, AfterUpload, Icon
+from pixi_v5.transfer import File, Transfer
 
 
 def add_parser(commands: argparse._SubParsersAction) -> None:
@@ -20,8 +23,10 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
     parser.add_argument("--slot", type=int, choices=range(1, 9), metavar="1-8")
     parser.add_argument("--name", help="display name on the brain")
     parser.add_argument("--description", help="description on the brain")
-    parser.add_argument("--icon", choices=ICONS)
-    parser.add_argument("--after", choices=("screen", "run", "none"), help="action after upload")
+    icons = ",".join(icon.name.lower() for icon in Icon)
+    actions = ",".join(action.name.lower() for action in AfterUpload)
+    parser.add_argument("--icon", type=Icon.parse, metavar=f"{{{icons}}}")
+    parser.add_argument("--after", type=AfterUpload.parse, metavar=f"{{{actions}}}", help="action after upload")
     parser.add_argument("--port", help="serial port of the brain or controller")
     parser.set_defaults(run=run)
 
@@ -50,13 +55,29 @@ async def run(args: argparse.Namespace) -> int:
         if data is None:
             data = _read_binary(binary)
         print(f"Uploading {binary.name} to slot {settings.slot} via {device.system}")
-        display_name = await v5.upload_program(
-            connection, data, settings.slot, settings.name, description=settings.description,
-            icon=ICONS[settings.icon or "robot"], after=v5.AfterUpload[settings.after.upper()], ide="pixi-v5",
-        )
+        await _upload(connection, settings, data)
 
-    print(f"Uploaded {display_name} to slot {settings.slot}")
+    print(f"Uploaded {settings.name} to slot {settings.slot}")
     return 0
+
+
+async def _upload(connection: v5.Connection, settings: UploadSettings, data: bytes) -> None:
+    slot = settings.slot
+    date = datetime.now().isoformat()
+    metadata = (
+        "[project]\nide=pixi-v5\n"
+        f"[program]\nname={settings.name}\nslot={slot - 1}\nicon={settings.icon}\niconalt=\n"
+        f"description={settings.description}\ndate={date}\n"
+    )
+    ini = File(f"slot_{slot}.ini", metadata.encode())
+    binary = File(f"slot_{slot}.bin", gzip.compress(data, mtime=0))
+    if binary.metadata.size > FLASH_LIMIT:
+        raise ValueError("compressed program exceeds the 3 MiB flash file limit")
+
+    transfer = Transfer(connection)
+    await connection.stop_program()
+    await transfer.write(ini, verify=False)
+    await transfer.write(binary, settings.after, verify=False)
 
 
 def _read_binary(binary: Path) -> bytes:

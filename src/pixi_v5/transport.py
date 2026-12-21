@@ -10,33 +10,12 @@ from collections.abc import Generator, Iterable
 from contextlib import contextmanager
 from enum import IntEnum
 
-REQUEST_HEADER = bytes([0xC9, 0x36, 0xB8, 0x47])
-REPLY_HEADER = bytes([0xAA, 0x55])
+from pixi_v5.protocol import CommunicationError, Nack, V5Error
+
+REQUEST_HEADER = bytes.fromhex("C9 36 B8 47")
+REPLY_HEADER = bytes.fromhex("AA 55")
 EXTENDED = 0x56
 ACK = 0x76
-NACKS = {
-    0x00: "packet timed out",
-    0x01: "internal write error",
-    0xFF: "general error",
-    0xCE: "CRC error in the request",
-    0xD0: "invalid packet length",
-    0xD1: "transfer too large",
-    0xD2: "program CRC error",
-    0xD3: "program file error",
-    0xD4: "transfer not initialized",
-    0xD5: "initialization invalid for this function",
-    0xD6: "data not a multiple of 4 bytes",
-    0xD7: "packet address does not match",
-    0xD8: "downloaded size does not match",
-    0xD9: "directory does not exist",
-    0xDA: "user file limit reached",
-    0xDB: "file exists",
-    0xDC: "filesystem full",
-}
-
-
-class V5Error(Exception):
-    pass
 
 
 def crc16(data: bytes) -> int:
@@ -125,10 +104,10 @@ class Transport:
             raise V5Error("incomplete extended reply")
 
         if reply[0] != command:
-            raise V5Error(f"reply to command {reply[0]:#04x} instead of {command:#04x}")
+            raise CommunicationError(f"reply to command {reply[0]:#04x} instead of {command:#04x}")
 
         if reply[1] != ACK:
-            raise V5Error(f"{command.name} failed: {NACKS.get(reply[1], f'error {reply[1]:#04x}')}")
+            raise Nack(command, reply[1])
 
         return reply[2:-2]
 
@@ -140,10 +119,10 @@ class Transport:
 
             try:
                 return await self._receive(reply_command, timeout or self.timeout)
-            except V5Error as error:
+            except CommunicationError as error:
                 last_error = error
 
-        raise V5Error(f"{command.name} failed after {self.attempts} attempts: {last_error}") from last_error
+        raise CommunicationError(f"{command.name} failed after {self.attempts} attempts: {last_error}") from last_error
 
     async def _receive(self, expected_command: int, timeout: float) -> bytes:
         try:
@@ -156,17 +135,17 @@ class Transport:
                     length = (length & 0x7F) << 8 | raw[4]
                 payload = await self._reader.readexactly(length)
         except TimeoutError as error:
-            raise V5Error(f"no complete reply within {timeout:g} s") from error
+            raise CommunicationError(f"no complete reply within {timeout:g} s") from error
         except asyncio.IncompleteReadError as error:
-            raise V5Error("serial connection closed during reply") from error
+            raise ConnectionError("serial connection closed during reply") from error
         except asyncio.LimitOverrunError as error:
-            raise V5Error("reply header not found") from error
+            raise CommunicationError("reply header not found") from error
 
         if raw[2] != expected_command:
-            raise V5Error(f"reply to command {raw[2]:#04x} instead of {expected_command:#04x}")
+            raise CommunicationError(f"reply to command {raw[2]:#04x} instead of {expected_command:#04x}")
 
         if expected_command == EXTENDED and crc16(raw + payload) != 0:
-            raise V5Error("reply failed its CRC check")
+            raise CommunicationError("reply failed its CRC check")
 
         return payload
 

@@ -18,6 +18,7 @@ from pixi_v5.v5 import Connection
 VEX_VENDOR_ID = 0x2888
 BRAIN_PRODUCT_ID = 0x0501
 CONTROLLER_PRODUCT_ID = 0x0503
+WIRELESS_TIMEOUT = 2.0
 
 
 @dataclass
@@ -34,7 +35,14 @@ class Device:
         """Keep the system port open for the lifetime of this connection."""
         reader, writer = await serial_asyncio.open_serial_connection(url=self.system, baudrate=115200)
         try:
-            yield Connection(Transport(reader, writer))
+            transport = Transport(reader, writer)
+            connection = Connection(transport)
+            if self.wireless:
+                with transport.timing(timeout=WIRELESS_TIMEOUT):
+                    await connection.initialize_radio()
+                    yield connection
+            else:
+                yield connection
         finally:
             if not writer.is_closing():
                 writer.transport.abort()

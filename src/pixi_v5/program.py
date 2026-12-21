@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Self
 
 from . import project
-from .icons import ICONS
+from .protocol import AfterUpload, Icon
 
 
 @dataclass(frozen=True)
@@ -14,17 +14,21 @@ class UploadSettings:
 
     name: str
     slot: int = 1
-    icon: str | None = None
+    icon: Icon = Icon.ROBOT
     description: str = ""
-    after: str = "screen"
+    after: AfterUpload = AfterUpload.SCREEN
+
+    @classmethod
+    def from_toml(cls, **settings) -> Self:
+        if "icon" in settings:
+            settings["icon"] = Icon.parse(settings["icon"])
+        if "after" in settings:
+            settings["after"] = AfterUpload.parse(settings["after"])
+        return cls(**settings)
 
     def __post_init__(self) -> None:
         if type(self.slot) is not int or not 1 <= self.slot <= 8:
             raise ValueError("slot must be an integer from 1 to 8")
-        if self.after not in ("screen", "run", "none"):
-            raise ValueError("after must be screen, run or none")
-        if self.icon is not None and (not isinstance(self.icon, str) or self.icon not in ICONS):
-            raise ValueError(f"unknown icon {self.icon!r}. Choose from {', '.join(ICONS)}")
         if not isinstance(self.name, str) or not isinstance(self.description, str):
             raise ValueError("name and description must be strings")
         if any(char in self.name + self.description for char in "\r\n\0"):
@@ -83,10 +87,12 @@ class Program:
 
         if "environment" not in settings:
             raise ValueError(f"{section}: missing environment")
+        
         environment = settings.pop("environment")
         target = settings.pop("target", key)
         settings.setdefault("name", key)
+        
         try:
-            return cls(root, environment, target, UploadSettings(**settings))
+            return cls(root, environment, target, UploadSettings.from_toml(**settings))
         except ValueError as error:
             raise ValueError(f"{section}: {error}") from error

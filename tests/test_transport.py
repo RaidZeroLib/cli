@@ -1,7 +1,10 @@
+from unittest.mock import AsyncMock
+
 import pytest
 
 from fake_v5 import FakeV5
-from pixi_v5 import transport, v5
+from pixi_v5 import transport
+from pixi_v5.protocol import Command, CommunicationError, Nack, V5Error
 
 
 def test_crc16():
@@ -31,7 +34,7 @@ async def test_pipeline_limits_outstanding_writes_and_drains_replies(monkeypatch
         return receive(*args)
 
     monkeypatch.setattr(link, "_receive", track_reply)
-    await link.pipeline(v5.Command.PROGRAM, (bytes(26) for _ in range(5)), depth=3)
+    await link.pipeline(Command.PROGRAM, (bytes(26) for _ in range(5)), depth=3)
     assert pending == [3, 3, 3, 2, 1]
     brain.abort()
     assert brain.reader.at_eof()
@@ -40,21 +43,21 @@ async def test_pipeline_limits_outstanding_writes_and_drains_replies(monkeypatch
 async def test_pipeline_rejects_invalid_depth():
     link = transport.Transport(*FakeV5().streams())
     with pytest.raises(ValueError, match="depth"):
-        await link.pipeline(v5.Command.PROGRAM, [], depth=0)
+        await link.pipeline(Command.PROGRAM, [], depth=0)
 
 
 async def test_pipeline_rejects_reply_data():
     link = transport.Transport(*FakeV5().streams())
-    with pytest.raises(transport.V5Error, match="unexpected data"):
-        await link.pipeline(v5.Command.RADIO_STATUS, [b""], depth=3)
+    with pytest.raises(V5Error, match="unexpected data"):
+        await link.pipeline(Command.SYSTEM_FLAGS, [b""], depth=3)
 
 
 async def test_timing_restored_after_failed_probe():
-    link = transport.Transport(*FakeV5(nack=v5.Command.RADIO_STATUS).streams())
-    with pytest.raises(transport.V5Error, match="RADIO_STATUS"):
+    link = transport.Transport(*FakeV5(nack=Command.SYSTEM_FLAGS).streams())
+    with pytest.raises(Nack, match="SYSTEM_FLAGS"):
         with link.timing(timeout=0.25, attempts=1):
             assert (link.timeout, link.attempts) == (0.25, 1)
-            await link.extended(v5.Command.RADIO_STATUS)
+            await link.extended(Command.SYSTEM_FLAGS)
     assert (link.timeout, link.attempts) == (0.1, 3)
 
 
@@ -69,19 +72,19 @@ async def test_timeout_discards_partial_reply_and_retries(monkeypatch):
         monkeypatch.setattr(brain, "write", write)
 
     monkeypatch.setattr(brain, "write", truncated)
-    await link.extended(v5.Command.PROGRAM, bytes(26))
+    await link.extended(Command.PROGRAM, bytes(26))
     assert len(brain.events) == 2
 
 
 async def test_corrupt_replies_retry_up_to_limit():
     brain = FakeV5(corrupt_replies=2)
     link = transport.Transport(*brain.streams(), attempts=2)
-    with pytest.raises(transport.V5Error, match="PROGRAM failed after 2 attempts.*CRC"):
-        await link.extended(v5.Command.PROGRAM, bytes(26))
+    with pytest.raises(CommunicationError, match="PROGRAM failed after 2 attempts.*CRC"):
+        await link.extended(Command.PROGRAM, bytes(26))
     assert len(brain.events) == 2
 
     brain.corrupt_replies = 1
-    await link.extended(v5.Command.PROGRAM, bytes(26))
+    await link.extended(Command.PROGRAM, bytes(26))
     assert len(brain.events) == 4
 
 
@@ -91,12 +94,22 @@ async def test_corrupt_replies_retry_up_to_limit():
 async def test_pipeline_validates_last_reply(monkeypatch, fault, message):
     brain = FakeV5()
     monkeypatch.setattr(brain, "write", len)
-    brain._reply_extended(v5.Command.FILE_WRITE, b"")
-    brain._reply_extended(v5.Command.FILE_INIT if fault == "stale" else v5.Command.FILE_WRITE, b"")
+    brain._reply_extended(Command.FILE_WRITE, b"")
+    brain._reply_extended(Command.FILE_INIT if fault == "stale" else Command.FILE_WRITE, b"")
     if fault == "corrupt":
         brain.replies[-1] ^= 1
     elif fault == "truncated":
         brain.replies.pop()
 
-    with pytest.raises(transport.V5Error, match=message):
-        await transport.Transport(*brain.streams()).pipeline(v5.Command.FILE_WRITE, [b"a", b"b"], depth=3)
+    with pytest.raises(CommunicationError, match=message):
+        await transport.Transport(*brain.streams()).pipeline(Command.FILE_WRITE, [b"a", b"b"], depth=3)
+
+
+async def test_closed_port_does_not_retry(monkeypatch):
+    brain = FakeV5()
+    link = transport.Transport(*brain.streams())
+    drain = AsyncMock(side_effect=brain.abort)
+    monkeypatch.setattr(brain, "drain", drain)
+    with pytest.raises(ConnectionError, match="closed"):
+        await link.extended(Command.PROGRAM, bytes(26))
+    drain.assert_awaited_once()

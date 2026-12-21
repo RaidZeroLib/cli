@@ -1,6 +1,7 @@
 import pytest
 
 from pixi_v5.program import Program, UploadSettings
+from pixi_v5.protocol import AfterUpload, Icon
 
 
 @pytest.fixture
@@ -27,7 +28,7 @@ environment = "pros"
 target = "robot"
 name = "Practice"
 slot = 2
-icon = "robot"
+icon = "x"
 description = "Testing"
 after = "run"
 """)
@@ -35,7 +36,8 @@ after = "run"
     robot = Program.load("robot")
     assert robot == Program(manifest.parent, "pros", "robot", UploadSettings("robot"))
     practice = Program.load("practice")
-    assert practice == Program(manifest.parent, "pros", "robot", UploadSettings("Practice", 2, "robot", "Testing", "run"))
+    upload = UploadSettings("Practice", 2, Icon.X, "Testing", AfterUpload.RUN)
+    assert practice == Program(manifest.parent, "pros", "robot", upload)
     assert robot.binary == practice.binary == manifest.parent / "build/pros/programs/robot.bin"
     assert robot.elf == practice.elf == robot.binary.with_suffix(".elf")
     assert manifest.read_bytes() == before
@@ -47,7 +49,7 @@ after = "run"
 ])
 def test_invalid_upload_settings(field, value):
     with pytest.raises(ValueError, match=field):
-        UploadSettings(**{"name": "MyBot", field: value})
+        UploadSettings.from_toml(**{"name": "MyBot", field: value})
 
 
 @pytest.mark.parametrize("table, diagnostic", [
@@ -60,6 +62,7 @@ def test_invalid_upload_settings(field, value):
     ('[tool.v5.program]\nbad = 1', "must be a TOML table"),
     ('[tool.v5]\nprogram = []', "expected a"),
     ('[tool.v5.program.bad]\nenvironment = "pros"\nicon = "missing"', "program.bad.*unknown icon"),
+    ('[tool.v5.program.bad]\nenvironment = "pros"\nafter = 1', "program.bad.*unknown after"),
     ('', "unknown program"),
 ])
 def test_invalid_manifest(manifest, table, diagnostic):

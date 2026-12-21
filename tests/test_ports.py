@@ -1,9 +1,11 @@
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
+from fake_v5 import FakeV5
 from pixi_v5 import ports
+from pixi_v5.protocol import Product, SystemFlags
 
 
 def test_multiple_brains_use_physical_usb_location(monkeypatch):
@@ -38,9 +40,10 @@ def test_incomplete_brain_does_not_silently_select_controller(monkeypatch):
 
 
 async def test_connect_releases_system_port_on_error(monkeypatch):
-    writer = MagicMock(wait_closed=AsyncMock())
-    writer.is_closing.return_value = False
-    connect = AsyncMock(return_value=(MagicMock(), writer))
+    reader, writer = FakeV5().streams()
+    writer.abort = Mock()
+    writer.wait_closed = AsyncMock()
+    connect = AsyncMock(return_value=(reader, writer))
     monkeypatch.setattr(ports.serial_asyncio, "open_serial_connection", connect)
     with pytest.raises(OSError, match="upload failed"):
         async with ports.Device("system", "user").connect():
@@ -48,3 +51,18 @@ async def test_connect_releases_system_port_on_error(monkeypatch):
             raise OSError("upload failed")
     writer.transport.abort.assert_called_once()
     writer.wait_closed.assert_awaited_once()
+
+
+async def test_controller_timing_is_scoped_to_connection(monkeypatch):
+    controller = FakeV5(product=Product.CONTROLLER)
+    controller.flags |= SystemFlags.DOWNLOAD
+    streams = controller.streams()
+    link = ports.Transport(*streams, timeout=0.3)
+    monkeypatch.setattr(ports, "Transport", lambda reader, writer: link)
+    monkeypatch.setattr(ports.serial_asyncio, "open_serial_connection", AsyncMock(return_value=streams))
+
+    async with ports.Device("radio", None).connect() as connection:
+        assert link.timeout == ports.WIRELESS_TIMEOUT
+        assert connection.on_download_channel
+    assert link.timeout == 0.3
+    assert not controller.events
