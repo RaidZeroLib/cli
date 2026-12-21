@@ -51,7 +51,7 @@ after = "run"
 
 def test_upload_builds_selected_target_and_overrides_slot(workspace, pixi, brain):
     assert main(["upload", "practice", "-DA=1", "-DA=2", "--slot", "5", "--port", "system"]) == 0
-    assert pixi.commands == [["run", "-e", "custom", "v5-build", "robot", "-DA=1", "-DA=2"]]
+    assert pixi.commands == [["run", "-e", "custom", "v5-cmake", "build", "robot", "-DA=1", "-DA=2"]]
     _, binary, after = brain.files["slot_5.bin"]
     assert gzip.decompress(binary) == b"selected"
     assert after == AfterUpload.RUN
