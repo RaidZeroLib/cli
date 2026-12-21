@@ -1,6 +1,7 @@
 import re
 import tomllib
 from dataclasses import dataclass, fields
+from enum import StrEnum, auto
 from pathlib import Path
 from typing import Self
 
@@ -8,15 +9,22 @@ from . import project
 from .protocol import AfterUpload, Icon
 
 
+class UploadMode(StrEnum):
+    AUTO = auto()
+    DIRECT = auto()
+    REFRESH = auto()
+
+
 @dataclass(frozen=True)
 class UploadSettings:
-    """Device settings shared by registered programs and standalone binaries."""
+    """Upload settings shared by registered programs and standalone binaries."""
 
     name: str
     slot: int = 1
     icon: Icon = Icon.ROBOT
     description: str = ""
     after: AfterUpload = AfterUpload.SCREEN
+    mode: UploadMode = UploadMode.AUTO
 
     @classmethod
     def from_toml(cls, **settings) -> Self:
@@ -24,6 +32,11 @@ class UploadSettings:
             settings["icon"] = Icon.parse(settings["icon"])
         if "after" in settings:
             settings["after"] = AfterUpload.parse(settings["after"])
+        if "mode" in settings:
+            try:
+                settings["mode"] = UploadMode(settings["mode"])
+            except ValueError:
+                raise ValueError(f"unknown mode {settings['mode']!r}. Choose from {', '.join(UploadMode)}") from None
         return cls(**settings)
 
     def __post_init__(self) -> None:

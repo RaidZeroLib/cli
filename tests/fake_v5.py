@@ -22,6 +22,7 @@ class FakeV5:
         self.events = []
         self.files = {}
         self.locations = {}
+        self.brain_id = 1234
         self.transfer = None
 
     async def connect(self):
@@ -75,7 +76,9 @@ class FakeV5:
         elif command == 0x20:
             return struct.pack("<I3x", self.flags)
         elif command == 0x18:
-            self.events.append(("stop",))
+            self.events.append(("stop",) if payload[1] else ("run",))
+        elif command == 0x22:
+            return bytes(17) + struct.pack("<I", self.brain_id)
         elif command == 0x19:
             name = payload[2:].rstrip(bytes(1)).decode()
             if name not in self.files:
