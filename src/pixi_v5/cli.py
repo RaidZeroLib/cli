@@ -3,7 +3,8 @@ import asyncio
 import subprocess
 import sys
 
-from pixi_v5 import __version__, build, new, upload, v5
+from pixi_v5 import __version__, build, new, upload
+from pixi_v5.protocol import V5Error
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -18,7 +19,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return asyncio.run(args.run(args))
-    except* (ValueError, OSError, v5.V5Error) as errors:
+    except* (ValueError, OSError, V5Error) as errors:
         for error in errors.exceptions:
             print(f"pixi v5: {error}", file=sys.stderr)
         status = 1

@@ -2,27 +2,33 @@ import asyncio
 import struct
 
 from pixi_v5 import transport, v5
+from pixi_v5.protocol import AfterUpload, Product
 
 
 class FakeV5:
     """Answers like a brain (or a controller paired with one) and records what it receives."""
 
-    def __init__(self, product=v5.Product.BRAIN, paired=True, corrupt_replies=0, nack=None):
+    def __init__(self, product=Product.BRAIN, paired=True, corrupt_replies=0, nack=None):
         self.product = product
         self.paired = paired
-        self.channel = 22
+        self.tethered = False
+        self.flags = 0x14600
         self.window = 512
         self.writes = []
         self.corrupt_replies = corrupt_replies
         self.nack = nack
+        self.nack_code = 0xD2
         self.replies = bytearray()
         self.events = []
         self.files = {}
+        self.locations = {}
         self.transfer = None
-        self.output = b""
 
-    def connect(self):
-        return v5.Connection(transport.Transport(*self.streams()))
+    async def connect(self):
+        connection = v5.Connection(transport.Transport(*self.streams()))
+        if self.product == Product.CONTROLLER:
+            await connection.initialize_radio()
+        return connection
 
     def streams(self):
         self.reader = asyncio.StreamReader()
@@ -45,7 +51,8 @@ class FakeV5:
     def write(self, request):
         assert request[:4] == transport.REQUEST_HEADER
         if request[4] == 0xA4:
-            self._reply(bytes([0xAA, 0x55, 0xA4, 8, 1, 1, 0, 0, 0, self.product, 0x02 if self.paired else 0, 0]))
+            flags = self.tethered | (self.paired << 1)
+            self._reply(bytes([0xAA, 0x55, 0xA4, 8, 1, 1, 0, 0, 0, self.product, flags, 0]))
             return
         assert request[4] == transport.EXTENDED
         assert transport.crc16(request) == 0
@@ -56,43 +63,52 @@ class FakeV5:
         payload = request[start:start + length]
         assert len(request) == start + length + 2
         if command == self.nack:
-            self._reply_extended(command, b"", ack=0xD2)
+            self._reply_extended(command, b"", ack=self.nack_code)
             return
         self._reply_extended(command, self._handle(command, payload))
 
     def _handle(self, command, payload):
         if command == 0x10:
-            self.channel = 5 if payload[1] else 22
+            assert payload in (b"\x01\x00", b"\x01\x01")
+            self.flags = 0x14E00 if payload[1] else 0x14600
             self.events.append(("radio", "download" if payload[1] else "pit"))
-        elif command == 0x26:
-            return struct.pack("<BHhBB", 4, 95, -11, self.channel, 7)
+        elif command == 0x20:
+            return struct.pack("<I3x", self.flags)
         elif command == 0x18:
             self.events.append(("stop",))
+        elif command == 0x19:
+            name = payload[2:].rstrip(bytes(1)).decode()
+            if name not in self.files:
+                return bytes([0xFF])
+            _, data, _ = self.files[name]
+            address, link = self.locations[name]
+            return struct.pack("<BIII12x24s", bool(link), len(data), address, v5.crc32(data), link)
+        elif command == 0x15:
+            self.transfer["link"] = payload[2:].rstrip(bytes(1))
         elif command == 0x11:
             fields = struct.unpack("<4B3I4si4s24s", payload)
+            assert fields[:4] == (1, 1, 1, 1)
             assert fields[9] == bytes([1, 0, 0, 0])
             name = fields[10].rstrip(b"\0").decode()
             self.transfer = {"name": name, "kind": fields[7].rstrip(b"\0").decode(), "length": fields[4],
-                             "crc": fields[6], "data": bytearray()}
+                             "address": fields[5], "crc": fields[6], "data": bytearray()}
             return struct.pack("<H2I", self.window, 3 * 1024 * 1024, 0)
         elif command == 0x13:
             (address,) = struct.unpack("<I", payload[:4])
-            assert address == v5.PROGRAM_ADDRESS + len(self.transfer["data"])
+            assert address == self.transfer["address"] + len(self.transfer["data"])
             assert len(payload[4:]) % 4 == 0 and len(payload[4:]) <= self.window
             self.writes.append(len(payload[4:]))
             self.transfer["data"] += payload[4:]
         elif command == 0x12:
             if len(self.transfer["data"]) < self.transfer["length"]:
-                assert payload == bytes([v5.AfterUpload.NONE])
+                assert payload == bytes([AfterUpload.NONE])
                 self.transfer = None
                 return b""
             data = bytes(self.transfer["data"][:self.transfer["length"]])
             assert v5.crc32(data) == self.transfer["crc"]
-            self.files[self.transfer["name"]] = (self.transfer["kind"], data, v5.AfterUpload(payload[0]))
+            self.locations[self.transfer["name"]] = (self.transfer["address"], self.transfer.get("link", b""))
+            self.files[self.transfer["name"]] = (self.transfer["kind"], data, AfterUpload(payload[0]))
             self.events.append(("file", self.transfer["name"]))
-        elif command == 0x27:
-            data, self.output = self.output, b""
-            return bytes([1]) + data
         return b""
 
     def _reply_extended(self, command, data, ack=transport.ACK):
