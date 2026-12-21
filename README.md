@@ -51,9 +51,10 @@ slot = 2
 icon = "robot"
 description = "Practice configuration"
 after = "run"
+mode = "auto"
 ```
 
-The default slot is 1 (valid slots are 1–8). The icon is unset and the description is empty by default.
+The default slot is 1 (valid slots are 1–8). The icon defaults to `robot` and the description is empty.
 `after` accepts `screen` (default), `run`, or `none`. Build flags and connection options stay on the command line.
 
 ## Upload a program
@@ -67,10 +68,15 @@ pixi v5 upload --file downloads/robot.bin --slot 3
 Uploading stops the running program and replaces the selected slot. By default, the brain shows
 the program's run screen. Use `--port` to select a connected brain or controller when several are present.
 
-A named upload builds the registered target first and accepts the same `-D` options as `build`.
-Use `--name`, `--description`, `--icon`, `--slot`, or `--after` to override settings for one upload.
-The default icon is `robot`. With `--file`, the CLI skips project lookup and compilation, uses the
-filename stem as the display name, and defaults to slot 1.
+Uploading by name builds your program first and accepts the same `-D` options as `build`.
+Use `--file` to upload an existing binary without building. It defaults to slot 1 and uses
+the filename without its extension as the display name.
+
+Override settings for one upload with `--name`, `--description`, `--icon`, `--slot`, `--after`, or `--mode`.
+
+- `auto` (default) speeds up repeat uploads by sending only changes when possible.
+- `refresh` installs a fresh copy as the starting point for future updates.
+- `direct` uploads a standalone program without patching.
 
 ## Create a library
 

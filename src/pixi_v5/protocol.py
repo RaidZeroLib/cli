@@ -53,6 +53,7 @@ class RadioRequest(IntEnum):
 
 
 class ProgramAction(IntEnum):
+    RUN = 0
     STOP = 0x80
 
 

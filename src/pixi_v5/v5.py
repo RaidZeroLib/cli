@@ -112,6 +112,12 @@ class Connection:
 
         return FileMetadata.decode(name, reply)
 
+    async def run_program(self, slot: int) -> None:
+        """Launch a previously verified slot without rewriting its files."""
+        name = f"slot_{slot}.bin".encode()
+        payload = struct.pack("<2B24s", FileVendor.USER, ProgramAction.RUN, name)
+        await self._transport.extended(Command.PROGRAM, payload)
+
     async def stop_program(self) -> None:
         """Stop the program running on the brain."""
         payload = struct.pack("<2B24s", FileVendor.USER, ProgramAction.STOP, b"")

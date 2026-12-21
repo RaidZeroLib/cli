@@ -45,7 +45,7 @@ after = "run"
 
 @pytest.mark.parametrize("field,value", [
     ("slot", True), ("slot", 9), ("description", "two\nlines"),
-    ("after", "bad"), ("name", 1), ("description", False), ("icon", 42),
+    ("mode", "bad"), ("after", "bad"), ("name", 1), ("description", False), ("icon", 42),
 ])
 def test_invalid_upload_settings(field, value):
     with pytest.raises(ValueError, match=field):

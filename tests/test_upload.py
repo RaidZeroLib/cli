@@ -7,7 +7,7 @@ import pytest
 from fake_v5 import FakeV5
 from pixi_v5 import ports, project, v5
 from pixi_v5.cli import main
-from pixi_v5.protocol import AfterUpload, Command, Product
+from pixi_v5.protocol import PROGRAM_ADDRESS, AfterUpload, Command, Product
 
 
 @pytest.fixture
@@ -141,10 +141,110 @@ def test_build_failure_during_radio_switch_restores_pit(workspace, monkeypatch, 
     assert brain.events == [("radio", "download"), ("radio", "pit")]
 
 
+@pytest.fixture
+def patchable(workspace, monkeypatch):
+    monkeypatch.setenv("XDG_CACHE_HOME", str(workspace / "cache"))
+    binary = workspace / "robot.bin"
+    binary.write_bytes(b"XVX5" + bytes(28) + bytes.fromhex("08402de9") + bytes(range(256)) * 16)
+    return binary
+
+
+def test_file_can_use_differential_upload(patchable, pixi, brain):
+    args = ["upload", "--file", str(patchable), "--slot", "5", "--after", "run"]
+    assert main([*args, "--mode", "refresh"]) == 0
+    assert brain.locations["slot_5.bin"][1]
+    brain.events.clear()
+    assert main(args) == 0
+    assert brain.events == [("stop",), ("run",)]
+    assert pixi.commands == []
+
+
+def test_cli_mode_overrides_program_default(patchable, pixi, brain):
+    with open("pixi.toml", "a") as manifest:
+        manifest.write('mode = "direct"\n')
+
+    assert main(["upload", "practice"]) == 0
+    assert brain.locations["slot_3.bin"] == (PROGRAM_ADDRESS, b"")
+    assert main(["upload", "practice", "--mode", "auto"]) == 0
+    assert brain.locations["slot_3.bin"][1]
+
+
+def test_differential_upload_and_recovery(patchable, pixi, brain):
+    args = ["upload", "practice"]
+    assert main(args) == 0
+    first = brain.locations["slot_3.bin"][1].decode()
+    assert brain.events == [("stop",), ("file", first), ("file", "slot_3.ini"), ("file", "slot_3.bin")]
+    original = brain.files[first]
+    brain.events.clear()
+    patchable.write_bytes(patchable.read_bytes() + b"edited")
+    assert main(args) == 0
+    assert brain.files[first] == original
+    assert brain.events == [("stop",), ("file", "slot_3.bin")]
+    brain.events.clear()
+    assert main(args) == 0
+    assert brain.events == [("stop",), ("run",)]
+    brain.events.clear()
+    assert main([*args, "--name", "Changed"]) == 0
+    assert brain.events == [("stop",), ("file", "slot_3.ini"), ("run",)]
+
+    brain.files[first] = ("bin", b"unrelated", AfterUpload.NONE)
+    assert main(args) == 0
+    assert brain.locations["slot_3.bin"][1].decode() != first
+    assert main([*args, "--mode", "refresh"]) == 0
+    assert brain.locations["slot_3.bin"][1].decode() == first
+    assert main([*args, "--mode", "direct"]) == 0
+    assert brain.locations["slot_3.bin"] == (PROGRAM_ADDRESS, b"")
+    assert gzip.decompress(brain.files["slot_3.bin"][1]) == patchable.read_bytes()
+
+
+def test_failed_refresh_keeps_previous_slot(patchable, pixi, brain):
+    assert main(["upload", "practice"]) == 0
+    before = brain.files.copy()
+    brain.nack = Command.FILE_LINK
+    assert main(["upload", "practice", "--mode", "refresh"]) == 1
+    assert all(brain.files[name] == value for name, value in before.items())
+
+
+def test_small_edit_stays_on_pit_channel(patchable, pixi, brain, monkeypatch):
+    brain.product = Product.CONTROLLER
+    monkeypatch.setattr(v5, "RADIO_POLL_INTERVAL", 0)
+    assert main(["upload", "practice"]) == 0
+    assert ("radio", "download") in brain.events
+    brain.events.clear()
+    monkeypatch.setattr(v5.Connection, "download_channel", lambda self: pytest.fail("unexpected download session"))
+    patchable.write_bytes(patchable.read_bytes() + b"edited")
+    assert main(["upload", "practice"]) == 0
+    assert brain.events == [("stop",), ("file", "slot_3.bin")]
+
+
+def test_refresh_rejects_incompatible_image_before_transfer(workspace, brain):
+    assert main(["upload", "--file", str(workspace / "other.bin"), "--mode", "refresh"]) == 1
+    assert not brain.events
+
+
+def test_large_edit_uses_download_channel(patchable, pixi, brain, monkeypatch):
+    import random
+
+    brain.product = Product.CONTROLLER
+    monkeypatch.setattr(v5, "RADIO_POLL_INTERVAL", 0)
+    rng = random.Random(8)
+    base = patchable.read_bytes() + rng.randbytes(24000)
+    patchable.write_bytes(base)
+    assert main(["upload", "practice"]) == 0
+    brain.events.clear()
+    patchable.write_bytes(base + rng.randbytes(9000))
+    assert main(["upload", "practice"]) == 0
+    assert brain.events == [("radio", "download"), ("stop",), ("file", "slot_3.bin"), ("radio", "pit")]
+
+    brain.events.clear()
+    assert main(["upload", "practice"]) == 0
+    assert brain.events == [("stop",), ("run",)]
+
+
 def test_direct_upload_needs_no_file_queries(workspace, brain):
     brain.nack = Command.FILE_INFO
     binary = workspace / "robot.bin"
-    assert main(["upload", "--file", str(binary)]) == 0
+    assert main(["upload", "--file", str(binary), "--mode", "direct"]) == 0
     assert brain.events == [("stop",), ("file", "slot_1.ini"), ("file", "slot_1.bin")]
     kind, data, after = brain.files["slot_1.bin"]
     assert (kind, gzip.decompress(data), after) == ("bin", binary.read_bytes(), AfterUpload.SCREEN)
