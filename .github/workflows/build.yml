@@ -19,3 +19,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: RaidZeroLib/ci/build-package@v1
+
+  release:
+    needs: package
+    if: github.event_name == 'push'
+    concurrency: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: RaidZeroLib/ci/release@v1
