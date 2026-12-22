@@ -74,22 +74,35 @@ class Program:
     @classmethod
     def load(cls, key: str) -> Self:
         root = project.root()
+        programs = cls._read_programs(root)
+        if key not in programs:
+            available = ", ".join(sorted(programs)) or "(none)"
+            raise ValueError(f"unknown program {key!r}. Available programs: {available}")
+        return cls._from_toml(root, key, programs[key])
+
+    @classmethod
+    def load_all(cls) -> dict[str, Self]:
+        root = project.root()
+        programs = cls._read_programs(root)
+        return {key: cls._from_toml(root, key, settings) for key, settings in programs.items()}
+
+    @staticmethod
+    def _read_programs(root: Path) -> dict:
         try:
             manifest = tomllib.loads((root / "pixi.toml").read_text(encoding="utf-8"))
         except tomllib.TOMLDecodeError as error:
             raise ValueError(f"invalid pixi.toml: {error}") from error
 
-        section = f"[tool.v5.program.{key}]"
-        programs = {}
-        try:
-            programs = manifest["tool"]["v5"]["program"]
-            settings = programs[key]
-        except KeyError:
-            available = ", ".join(sorted(programs)) or "(none)"
-            raise ValueError(f"unknown program {key!r}. Available programs: {available}") from None
-        except TypeError:
-            raise ValueError(f"expected a {section} table") from None
+        programs = manifest
+        for part in ("tool", "v5", "program"):
+            programs = programs.get(part, {})
+            if not isinstance(programs, dict):
+                raise ValueError("expected a [tool.v5.program] table")
+        return programs
 
+    @classmethod
+    def _from_toml(cls, root: Path, key: str, settings: dict) -> Self:
+        section = f"[tool.v5.program.{key}]"
         if not isinstance(settings, dict):
             raise ValueError(f"{section} must be a TOML table")
 

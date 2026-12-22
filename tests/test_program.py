@@ -4,22 +4,6 @@ from pixi_v5.program import Program, UploadSettings
 from pixi_v5.protocol import AfterUpload, Icon
 
 
-@pytest.fixture
-def manifest(tmp_path, monkeypatch):
-    (tmp_path / "CMakeLists.txt").touch()
-    subdir = tmp_path / "src"
-    subdir.mkdir()
-    monkeypatch.chdir(subdir)
-    path = tmp_path / "pixi.toml"
-    path.write_text("""
-[workspace]
-name = "MyBot"
-[tool.v5.program.robot]
-environment = "pros"
-""")
-    return path
-
-
 def test_defaults_and_aliases(manifest):
     with manifest.open("a") as stream:
         stream.write("""

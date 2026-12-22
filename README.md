@@ -38,6 +38,10 @@ setting or start with a fresh build directory to reset the cache.
 
 ## Program settings
 
+Run `pixi v5 programs` to list registered programs, their environments, targets, slots and upload actions.
+Use `pixi v5 programs --json` for an array of resolved settings and expected BIN and ELF paths relative
+to the project root. Listing programs reads only `pixi.toml`. The files may not exist until you build.
+
 Each `[tool.v5.program.<key>]` table in `pixi.toml` selects a Pixi environment and stores the program's defaults.
 Only `environment` is required. The CMake target and display name both default to the program key.
 Two keys can select the same build with different device settings.

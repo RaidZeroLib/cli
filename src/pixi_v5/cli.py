@@ -1,10 +1,12 @@
 import argparse
 import asyncio
 import subprocess
-import sys
 
-from pixi_v5 import __version__, build, new, upload
+from rich.text import Text
+
+from pixi_v5 import __version__, build, new, programs, upload
 from pixi_v5.protocol import V5Error
+from pixi_v5.ui import stderr
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -13,6 +15,7 @@ def main(argv: list[str] | None = None) -> int:
 
     commands = parser.add_subparsers(dest="command", required=True)
     new.add_parser(commands)
+    programs.add_parser(commands)
     build.add_parser(commands)
     upload.add_parser(commands)
 
@@ -21,7 +24,7 @@ def main(argv: list[str] | None = None) -> int:
         return asyncio.run(args.run(args))
     except* (ValueError, OSError, V5Error) as errors:
         for error in errors.exceptions:
-            print(f"pixi v5: {error}", file=sys.stderr)
+            stderr.print(Text("pixi v5:", "error"), str(error), soft_wrap=True)
         status = 1
     except* subprocess.CalledProcessError as errors:
         code = errors.exceptions[0].returncode
