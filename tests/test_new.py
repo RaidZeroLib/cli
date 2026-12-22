@@ -16,14 +16,14 @@ def templates(pixi):
         folder.mkdir(parents=True)
         (folder / "pixi.toml").write_text('[workspace]\nname = "{{name}}"\n[environments]\nhost = ["test"]\n')
         if kind != "library-host":
-            (folder / "selection.txt").write_text("{{platform}} {{platform_package}} {{toolchain}}")
+            (folder / "selection.txt").write_text("{{platform}} {{toolchain}}")
         (folder / "CMakeLists.txt").touch()
     (templates / "library/recipe").mkdir()
-    (templates / "library/recipe/recipe.yaml").write_text("{{platform_package}}")
-    starter = pixi.project_prefix / "share/rz-pros/templates/library/src"
+    (templates / "library/recipe/recipe.yaml").write_text("{{platform}}")
+    starter = pixi.project_prefix / "share/pros/templates/library/src"
     starter.mkdir(parents=True)
     (starter / "{{name}}.cpp").write_text("// {{package}}")
-    for package in ("rz-pros", "myrt"):
+    for package in ("pros", "myrt"):
         folder = pixi.project_prefix / "share" / package / "templates/project"
         folder.mkdir(parents=True)
         (folder / "main.cpp").write_text("// {{name}}")
@@ -33,7 +33,7 @@ def templates(pixi):
 def test_project_defaults_to_pros(tmp_path, templates, capsys):
     root = tmp_path / "my-robot"
     assert main(["new", "project", str(root)]) == 0
-    assert (root / "selection.txt").read_text() == "pros rz-pros v5-gcc"
+    assert (root / "selection.txt").read_text() == "pros v5-gcc"
     assert (root / "main.cpp").read_text() == "// my-robot"
     assert "pixi v5 build my-robot" in capsys.readouterr().out
 
@@ -41,15 +41,15 @@ def test_project_defaults_to_pros(tmp_path, templates, capsys):
 def test_project_accepts_an_independent_platform(tmp_path, templates, pixi):
     root = tmp_path / "robot"
     assert main(["new", "project", str(root), "-p", "myrt", "-t", "my-compiler"]) == 0
-    assert (root / "selection.txt").read_text() == "myrt myrt my-compiler"
+    assert (root / "selection.txt").read_text() == "myrt my-compiler"
     assert pixi.commands[-1] == ["run", "-e", "myrt", "v5-cmake", "configure"]
 
 
 def test_library_toolchain_only_changes_development_environment(tmp_path, templates, pixi, capsys):
     root = tmp_path / "Timer"
     assert main(["new", "library", str(root), "--platform", "pros", "--toolchain", "v5-custom"]) == 0
-    assert (root / "selection.txt").read_text() == "pros rz-pros v5-custom"
-    assert (root / "recipe/recipe.yaml").read_text() == "rz-pros"
+    assert (root / "selection.txt").read_text() == "pros v5-custom"
+    assert (root / "recipe/recipe.yaml").read_text() == "pros"
     assert (root / "src/Timer.cpp").read_text() == "// timer"
     assert "pixi v5 build Timer-example" in capsys.readouterr().out
     assert pixi.commands[-1] == ["run", "-e", "pros", "v5-cmake", "configure"]
@@ -110,7 +110,7 @@ def test_missing_installed_library_starter(tmp_path, templates, capsys):
 
 
 def test_starter_replaces_shared_files_and_keeps_custom_channels(tmp_path, templates, pixi):
-    starter = templates / "rz-pros/templates/project"
+    starter = templates / "pros/templates/project"
     (starter / "pixi.toml").write_text('[workspace]\nname = "{{name}}-custom"\n')
     (starter / "CMakeLists.txt").write_text("project({{name}})")
     root = tmp_path / "robot"

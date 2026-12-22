@@ -106,4 +106,4 @@ shared file in full, including `pixi.toml`. If you replace the manifest, keep th
 so the CLI can configure it.
 
 Paths and text files support `{{name}}` (project name), `{{package}}` (lowercase project name),
-`{{platform}}`, `{{platform_package}}`, and `{{toolchain}}`.
+`{{platform}}` (platform package and environment name), and `{{toolchain}}`.
