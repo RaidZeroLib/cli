@@ -4,10 +4,6 @@ from pathlib import Path
 
 from pixi_v5 import project, template
 
-PLATFORM_ALIASES = {
-    "pros": "rz-pros",
-}
-
 
 def add_parser(commands: argparse._SubParsersAction) -> None:
     parser = commands.add_parser("new", help="create a robot project or a library")
@@ -52,7 +48,7 @@ async def run(args: argparse.Namespace) -> int:
 
     if args.platform:
         project_prefix = await project.get_environment_prefix(root, environment)
-        await apply_template(project_prefix, placeholders["platform_package"])
+        await apply_template(project_prefix, args.platform)
 
     await project.pixi(root, "run", "-e", environment, "v5-cmake", "configure")
 
@@ -62,7 +58,6 @@ async def run(args: argparse.Namespace) -> int:
 
 
 def platform_placeholders(platform: str, toolchain: str) -> dict[str, str]:
-    package = PLATFORM_ALIASES.get(platform, platform)
     for value in (platform, toolchain):
         if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", value):
             raise ValueError(f"invalid package name {value!r}")
@@ -70,11 +65,7 @@ def platform_placeholders(platform: str, toolchain: str) -> dict[str, str]:
     if platform in {"host", "default"}:
         raise ValueError(f"reserved environment name {platform!r}")
 
-    if package == toolchain:
+    if platform == toolchain:
         raise ValueError("platform and toolchain must be different packages")
 
-    return {
-        "platform": platform,
-        "platform_package": package,
-        "toolchain": toolchain,
-    }
+    return {"platform": platform, "toolchain": toolchain}
