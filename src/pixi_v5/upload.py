@@ -13,11 +13,13 @@ from tempfile import NamedTemporaryFile
 from typing import Self
 
 import v5_patch
+from rich.text import Text
 
 from pixi_v5 import build, ports, v5
 from pixi_v5.program import Program, UploadMode, UploadSettings
 from pixi_v5.protocol import FLASH_LIMIT, AfterUpload, FileMetadata, Icon
 from pixi_v5.transfer import File, Transfer
+from pixi_v5.ui import console
 
 # For patches up to 8 KiB, switching radio channels costs more time than it saves.
 MAX_PIT_PATCH_BYTES = 8 * 1024
@@ -86,10 +88,12 @@ async def run(args: argparse.Namespace) -> int:
 
             data = _read_binary(binary)
 
-        print(f"Uploading {binary.name} to slot {settings.slot} via {device.system}")
+        console.print("Uploading", Text(binary.name, "identifier"), f"to slot {settings.slot} via",
+                      Text(device.system, "secondary"), soft_wrap=True)
         await _upload(connection, settings, data, slot, base)
 
-    print(f"Uploaded {settings.name} to slot {settings.slot}")
+    console.print(Text("Uploaded", "success"), Text(settings.name, "identifier"), f"to slot {settings.slot}",
+                  soft_wrap=True)
     return 0
 
 
@@ -227,7 +231,7 @@ async def _upload(
         await connection.stop_program()
 
         if new_base:
-            print(f"Installing base ({new_base.metadata.size:,} bytes)")
+            console.print("Installing base", Text(f"({new_base.metadata.size:,} bytes)", "secondary"))
             await transfer.write(new_base)
 
         if not differential or not slot or slot.ini != ini.metadata:
@@ -235,7 +239,7 @@ async def _upload(
 
         if write_binary:
             if differential:
-                print(f"Uploading patch ({binary.metadata.size:,} bytes)")
+                console.print("Uploading patch", Text(f"({binary.metadata.size:,} bytes)", "secondary"))
             await transfer.write(binary, settings.after, verify=differential)
         elif settings.after == AfterUpload.RUN:
             await connection.run_program(settings.slot)

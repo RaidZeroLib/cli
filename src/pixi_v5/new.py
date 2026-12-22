@@ -2,7 +2,10 @@ import argparse
 import re
 from pathlib import Path
 
+from rich.text import Text
+
 from pixi_v5 import project, template
+from pixi_v5.ui import console
 
 
 def add_parser(commands: argparse._SubParsersAction) -> None:
@@ -53,7 +56,8 @@ async def run(args: argparse.Namespace) -> int:
     await project.pixi(root, "run", "-e", environment, "v5-cmake", "configure")
 
     next_command = {"project": f"v5 build {name}", "library": f"v5 build {name}-example", "library-host": "run test"}
-    print(f"Created {name} in {args.path}. Run pixi {next_command[template_name]} there.")
+    console.print(Text("Created", "success"), Text(name, "identifier"), "in", Text(f"{args.path}.", "secondary"),
+                  f"Run pixi {next_command[template_name]} there.", soft_wrap=True)
     return 0
 
 
