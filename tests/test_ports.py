@@ -16,7 +16,7 @@ def test_multiple_brains_use_physical_usb_location(monkeypatch):
                port("ACM2", "1-2:1.2"), port("ACM3", "1-1:1.2")]
     monkeypatch.setattr(ports.sys, "platform", "linux")
     monkeypatch.setattr(ports.list_ports, "comports", lambda: devices)
-    with pytest.raises(ValueError, match="--port"):
+    with pytest.raises(ValueError, match="--device"):
         ports.find_device(None)
     assert ports.find_device("ACM2") == ports.Device("ACM1", "ACM2")
 

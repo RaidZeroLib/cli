@@ -1,11 +1,8 @@
 import argparse
 import json
 
-from rich import box
-from rich.table import Table
-
 from .program import Program
-from .ui import console
+from .ui import console, listing
 
 
 def add_parser(commands: argparse._SubParsersAction) -> None:
@@ -39,9 +36,7 @@ async def run(args: argparse.Namespace) -> int:
         console.print("No registered programs.")
     else:
         columns = ("program", "environment", "target", "slot", "after")
-        table = Table(*(key.title() for key in columns), box=box.ROUNDED if console.is_terminal else None,
-                      pad_edge=console.is_terminal)
-        table.columns[0].style = "identifier"
+        table = listing(*(key.title() for key in columns))
         for program in programs:
             table.add_row(*(str(program[key]) for key in columns))
         console.print(table)
