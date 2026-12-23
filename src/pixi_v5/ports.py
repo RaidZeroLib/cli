@@ -93,7 +93,7 @@ def find_devices(port: str | None = None) -> list[Device]:
             devices.append(Device(pair[0], pair[2]))
         elif not port or port in pair.values():
             raise ValueError(f"incomplete V5 brain at {location or 'unknown USB location'}. "
-                             "Reconnect it or select another device with --port")
+                             "Reconnect it or select another device with --device")
 
     return devices
 
@@ -109,5 +109,5 @@ def find_device(port: str | None) -> Device:
         raise ValueError("no V5 brain or controller found. Connect one over USB")
     if len(devices) > 1:
         names = ", ".join(device.system for device in devices)
-        raise ValueError(f"several V5 devices found ({names}); choose one with --port")
+        raise ValueError(f"several V5 devices found ({names}); choose one with --device")
     return devices[0]

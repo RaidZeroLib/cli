@@ -4,7 +4,7 @@ import subprocess
 
 from rich.text import Text
 
-from pixi_v5 import __version__, build, new, programs, upload
+from pixi_v5 import __version__, build, devices, new, programs, upload
 from pixi_v5.protocol import V5Error
 from pixi_v5.ui import stderr
 
@@ -16,6 +16,7 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     new.add_parser(commands)
     programs.add_parser(commands)
+    devices.add_parser(commands)
     build.add_parser(commands)
     upload.add_parser(commands)
 

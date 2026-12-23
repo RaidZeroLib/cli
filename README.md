@@ -61,6 +61,14 @@ mode = "auto"
 The default slot is 1 (valid slots are 1–8). The icon defaults to `robot` and the description is empty.
 `after` accepts `screen` (default), `run`, or `none`. Build flags and connection options stay on the command line.
 
+## List connected devices
+
+Run `pixi v5 devices` to list USB-connected V5 Brains and Controllers without opening their ports.
+To select a device, pass its system port to upload, e.g. `pixi v5 upload my-robot --device /dev/ttyACM0`.
+
+`pixi v5 devices --json` returns an array of objects with `type`, `system` and `user`. Controllers have no separate
+user port, so `user` is `null`.
+
 ## Upload a program
 
 ```sh
@@ -69,8 +77,8 @@ pixi v5 upload my-robot --slot 2 --after run
 pixi v5 upload --file downloads/robot.bin --slot 3
 ```
 
-Uploading stops the running program and replaces the selected slot. By default, the brain shows
-the program's run screen. Use `--port` to select a connected brain or controller when several are present.
+Uploading stops the running program and replaces the selected slot. By default, the Brain shows
+the program's run screen.
 
 Uploading by name builds your program first and accepts the same `-D` options as `build`.
 Use `--file` to upload an existing binary without building. It defaults to slot 1 and uses

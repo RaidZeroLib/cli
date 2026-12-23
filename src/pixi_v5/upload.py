@@ -53,7 +53,7 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
         help="action after upload",
     )
 
-    parser.add_argument("--port", help="serial port of the brain or controller")
+    parser.add_argument("--device", help="select a V5 Brain or Controller by serial port")
     parser.set_defaults(run=run)
 
 
@@ -67,7 +67,7 @@ async def run(args: argparse.Namespace) -> int:
             settings = replace(UploadSettings(name=binary.stem), **overrides)
             data = _read_binary(binary)
 
-            device = ports.find_device(args.port)
+            device = ports.find_device(args.device)
             connection = await resources.enter_async_context(device.connect())
             slot, base = await _inspect_slot(connection, settings)
         else:
@@ -75,7 +75,7 @@ async def run(args: argparse.Namespace) -> int:
             binary = program.binary
             settings = replace(program.upload, **overrides)
 
-            device = ports.find_device(args.port)
+            device = ports.find_device(args.device)
 
             async with asyncio.TaskGroup() as tasks:
                 tasks.create_task(build.build(program, args.definitions))
