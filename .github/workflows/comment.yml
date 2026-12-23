@@ -13,7 +13,41 @@ jobs:
     if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       actions: read
       pull-requests: write
     steps:
-      - uses: RaidZeroLib/ci/comment-artifacts@v1
+      - uses: RaidZeroLib/ci/list-artifacts@v2
+        id: build
+
+      - name: Find the CLI package
+        if: steps.build.outputs.pr
+        id: package
+        env:
+          ARTIFACTS: ${{ steps.build.outputs.artifacts }}
+          PR: ${{ steps.build.outputs.pr }}
+          RUN: ${{ github.event.workflow_run.run_number }}
+        run: |
+          jq -r --arg name "v5-package-pixi-v5-pr$PR-$RUN" '
+            .[] | select(.name == $name and .expired == false) | "url=\(.url)"
+          ' <<< "$ARTIFACTS" >> "$GITHUB_OUTPUT"
+
+      - uses: marocchino/sticky-pull-request-comment@v4.0.2
+        if: steps.package.outputs.url
+        with:
+          header: pixi-v5-preview
+          number_force: ${{ steps.build.outputs.pr }}
+          message: |
+            ### Pixi V5 Preview
+
+            [Download](${{ steps.package.outputs.url }}) · [Build #${{ github.event.workflow_run.run_number }}](${{ steps.build.outputs.run-url }})
+
+            Unzip and run from the extracted folder.
+
+            ```sh
+            pixi global install --force-reinstall -e pixi-v5-preview --expose pixi-v5-preview=pixi-v5 \
+              -c https://prefix.dev/ryan4253/raidzerolib -c conda-forge --path noarch/pixi-v5-*.conda
+            pixi v5-preview --help
+            ```
+
+            Uninstall with `pixi global uninstall pixi-v5-preview`.
