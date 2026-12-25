@@ -1,14 +1,15 @@
 import asyncio
 import random
 from contextlib import nullcontext
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, call
 
 import pytest
 
 from fake_v5 import FakeV5
 from pixi_v5 import v5
 from pixi_v5.protocol import (
-    AfterUpload, Command, FileInitReply, Nack, Product, ProductFlags, ProductInfo, SystemFlags, SystemStatus, V5Error,
+    AfterUpload, Command, FileInitReply, Icon, Nack, Product, ProductFlags, ProductInfo, ProgramSlot,
+    SystemFlags, SystemInfo, SystemStatus, V5Error,
 )
 from pixi_v5.transfer import File, Transfer
 from pixi_v5.transport import Transport
@@ -27,6 +28,45 @@ async def test_unknown_product_flags_do_not_imply_a_connection():
     info = await v5.Connection(link).product()
     assert info.flags == 0x80
     assert not info.connected
+
+
+async def test_system_info():
+    link = AsyncMock(spec=Transport)
+    link.extended.return_value = bytes.fromhex("00 08 00 00 9d 3b 91")
+    assert await v5.Connection(link).system_info() == SystemInfo(
+        flags=SystemFlags.DOWNLOAD, brain_battery=100, controller_battery=72,
+        partner_battery=24, radio_quality=88, current_program=0x91,
+    )
+    link.extended.assert_awaited_once_with(Command.SYSTEM_FLAGS)
+
+    with pytest.raises(V5Error, match="incomplete system info"):
+        SystemInfo.decode(bytes(6))
+
+
+def test_unknown_icon_number_raises():
+    with pytest.raises(ValueError):
+        Icon.from_number(0xFFFF)
+
+
+async def test_slots_skip_empty_entries_across_pages():
+    link = AsyncMock(spec=Transport)
+    link.extended.side_effect = [
+        b"\x89\x86\x03\x05Main\0\x9a\x03\x04Bot\0",
+        b"\x89\xff\xff\x07Skills\0",
+    ]
+    assert await v5.Connection(link).slots() == [
+        ProgramSlot(1, "Main", Icon.PROS),
+        ProgramSlot(4, "Bot", Icon.VEXCODE_BLOCKS),
+        ProgramSlot(8, "Skills", None),
+    ]
+    assert link.extended.await_args_list == [call(0x31), call(0x32)]
+
+
+def test_decode_slots_with_empty_or_missing_names():
+    assert ProgramSlot.decode(0, b"") == []
+    assert ProgramSlot.decode(1, b"\x8e\x03\x00") == [ProgramSlot(1, "", Icon.ROBOT_MESH)]
+    with pytest.raises(V5Error, match="slot 1"):
+        ProgramSlot.decode(1, b"\x01\x00\x05Bot")
 
 
 async def test_system_status_reads_optional_brain_id():
@@ -112,7 +152,7 @@ async def test_nested_download_keeps_outer_pipeline_active(monkeypatch):
     async with connection.download_channel():
         async with connection.download_channel():
             assert await connection.product() == ProductInfo(Product.CONTROLLER, ProductFlags.RADIO_CONNECTED)
-            assert SystemFlags.DOWNLOAD in await connection.system_flags()
+            assert SystemFlags.DOWNLOAD in (await connection.system_info()).flags
         await Transfer(connection).write(File("test.bin", bytes(672)))
     assert controller.writes == [168] * 4
     assert controller.events == [("radio", "download"), ("file", "test.bin"), ("radio", "pit")]
