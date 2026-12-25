@@ -34,7 +34,13 @@ pixi v5 build my-robot -DRZ_LOGGING=ON '-DRZ_LABEL:STRING=Practice bot'
 ```
 
 CMake remembers these settings for later builds in the same environment. Pass a new value to change a
-setting or start with a fresh build directory to reset the cache.
+setting, or delete the project's `build` folder to reset them all:
+
+```sh
+pixi v5 clean
+```
+
+This removes V5 and host builds. Run it after updating `v5-gcc` too, since existing builds keep their old compiler flags.
 
 ## Program settings
 
@@ -92,12 +98,41 @@ Override settings for one upload with `--name`, `--description`, `--icon`, `--sl
 
 ## Debug a running program
 
+### Set up the debugger
+
+v5gdb is in beta. From your project, add the beta channel:
+
+```sh
+pixi workspace channel prepend https://prefix.dev/ryan4253/raidzerolib-beta
+```
+
+In `pixi.toml`, set the glibc version that v5gdb needs (Ubuntu 22.04 or newer) and add the package:
+
+```toml
+[workspace]
+platforms = [{ name = "linux-v5", subdir = "linux-64", glibc = "2.34" }]
+
+[environments.pros.dependencies]
+v5gdb = "*"
+```
+
+In `CMakeLists.txt`, find v5gdb beside `v5-platform` and link it to the program:
+
+```cmake
+find_package(v5gdb REQUIRED)
+v5_program(my-robot SOURCES src PLATFORM v5::platform LIBRARIES v5gdb::v5gdb)
+```
+
+Then include `<v5gdb/v5gdb.h>` and call `v5gdb::install()` in `initialize()`.
+
+### Attach
+
+Connect one Brain directly over USB, start the program, then attach. This pauses the program.
+
 ```sh
 pixi v5 debug my-robot
 ```
 
-Connect one Brain directly over USB and start a PROS program that calls `v5gdb::install()`.
-The program's Pixi environment needs `v5gdb`. Attaching pauses the running program.
 The command uses the existing ELF without rebuilding or uploading. Choose the program that matches
 the running binary, even if you uploaded it to a different slot.
 
