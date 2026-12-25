@@ -112,6 +112,25 @@ Options after `--` go to v5gdb, which passes `-C` options on to GDB:
 pixi v5 debug my-robot -- -C=--tui
 ```
 
+## Open a terminal
+
+```sh
+pixi v5 terminal
+```
+
+This prints the running program's output and sends it what you type, a line at a time. Press Ctrl+C to exit;
+the program keeps running. Connect the Brain or a controller over USB, and use `--device` if several are connected.
+
+Bytes pass through unchanged in both directions, so you can pipe them through your own tools:
+
+```sh
+pixi v5 terminal > robot.log
+pixi v5 terminal | python decode.py
+echo "kp 1.5" | pixi v5 terminal
+```
+
+Output continues after piped input ends.
+
 ## Create a library
 
 | Command | Creates |

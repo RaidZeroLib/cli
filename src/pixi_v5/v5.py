@@ -23,6 +23,8 @@ RADIO_SWITCH_TIMEOUT = 8.0
 RADIO_POLL_INTERVAL = 0.25
 RADIO_PROBE_TIMEOUT = 0.25
 
+MAX_USER_DATA = 224  # bytes of program input per packet
+
 
 @cache
 def _crc32_table() -> list[int]:
@@ -124,6 +126,16 @@ class Connection:
             raise
 
         return FileMetadata.decode(name, reply)
+
+    async def exchange_user_data(self, data: bytes = b"") -> bytes:
+        """Send up to MAX_USER_DATA bytes to the program through the controller and return its pending output."""
+        # Don't retry input: if only the reply was lost, the program would receive it twice.
+        attempts = 1 if data else None
+        with self._transport.timing(self._transport.timeout, attempts):
+            reply = await self._transport.extended(Command.USER_FIFO, bytes([1, len(data)]) + data)
+        if not reply or reply[0] != 1:
+            raise CommunicationError("unexpected user serial channel")
+        return reply[1:]
 
     async def slots(self) -> list[ProgramSlot]:
         """List installed programs in slot order, skipping empty slots."""

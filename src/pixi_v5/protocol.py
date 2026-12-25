@@ -20,6 +20,7 @@ class Command(IntEnum):
     FILE_INFO = 0x19
     SYSTEM_FLAGS = 0x20
     SYSTEM_STATUS = 0x22
+    USER_FIFO = 0x27
     SLOTS_1_TO_4 = 0x31
     SLOTS_5_TO_8 = 0x32
     PRODUCT = 0xA4

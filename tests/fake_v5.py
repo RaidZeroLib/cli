@@ -24,6 +24,8 @@ class FakeV5:
         self.locations = {}
         self.brain_id = 1234
         self.transfer = None
+        self.inputs = []
+        self.output = b""
 
     async def connect(self):
         connection = v5.Connection(transport.Transport(*self.streams()))
@@ -75,6 +77,12 @@ class FakeV5:
             self.events.append(("radio", "download" if payload[1] else "pit"))
         elif command == 0x20:
             return struct.pack("<I3x", self.flags)
+        elif command == 0x27:
+            assert payload[0] == 1 and payload[1] == len(payload[2:]) <= 224
+            if payload[2:]:
+                self.inputs.append(payload[2:])
+            output, self.output = self.output, b""
+            return b"\x01" + output
         elif command == 0x18:
             self.events.append(("stop",) if payload[1] else ("run",))
         elif command == 0x22:
