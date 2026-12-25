@@ -1,7 +1,7 @@
 """V5 serial packet framing, reply validation, and retries.
 
-Requests start with C9 36 B8 47 and a command byte. Extended commands (0x56) carry their own command
-byte, a length and a CRC16; replies start with AA 55 and, for extended commands, an ACK byte.
+Requests start with C9 36 B8 47 and a command byte. Extended commands (0x56 Brain, 0x58 controller) carry their own
+command byte, a length and a CRC16; replies start with AA 55 and, for extended commands, an ACK byte.
 """
 
 import asyncio
@@ -10,11 +10,12 @@ from collections.abc import Generator, Iterable
 from contextlib import contextmanager
 from enum import IntEnum
 
-from pixi_v5.protocol import CommunicationError, Nack, V5Error
+from pixi_v5.protocol import CommunicationError, ControllerCommand, Nack, V5Error
 
 REQUEST_HEADER = bytes.fromhex("C9 36 B8 47")
 REPLY_HEADER = bytes.fromhex("AA 55")
 EXTENDED = 0x56
+CONTROLLER = 0x58
 ACK = 0x76
 
 
@@ -22,10 +23,10 @@ def crc16(data: bytes) -> int:
     return binascii.crc_hqx(data, 0)
 
 
-def encode_extended(command: int, payload: bytes) -> bytes:
+def encode_extended(command: int, payload: bytes, channel: int = EXTENDED) -> bytes:
     length = len(payload)
     length_bytes = bytes([0x80 | length >> 8, length & 0xFF]) if length >= 0x80 else bytes([length])
-    packet = REQUEST_HEADER + bytes([EXTENDED, command]) + length_bytes + payload
+    packet = REQUEST_HEADER + bytes([channel, command]) + length_bytes + payload
     return packet + crc16(packet).to_bytes(2, "big")
 
 
@@ -71,7 +72,8 @@ class Transport:
 
     async def extended(self, command: IntEnum, payload: bytes = b"", timeout: float | None = None) -> bytes:
         """Send an extended command, wait for acknowledgment, and return the reply data."""
-        reply = await self._transact(command, encode_extended(command, payload), EXTENDED, timeout)
+        channel = CONTROLLER if isinstance(command, ControllerCommand) else EXTENDED
+        reply = await self._transact(command, encode_extended(command, payload, channel), channel, timeout)
         return self._check_reply(command, reply)
 
     async def pipeline(self, command: IntEnum, payloads: Iterable[bytes], *, depth: int) -> None:
@@ -130,7 +132,7 @@ class Transport:
                 await self._reader.readuntil(REPLY_HEADER)
                 raw = REPLY_HEADER + await self._reader.readexactly(2)
                 length = raw[3]
-                if raw[2] == EXTENDED and length & 0x80:
+                if raw[2] in (EXTENDED, CONTROLLER) and length & 0x80:
                     raw += await self._reader.readexactly(1)
                     length = (length & 0x7F) << 8 | raw[4]
                 payload = await self._reader.readexactly(length)
@@ -144,7 +146,7 @@ class Transport:
         if raw[2] != expected_command:
             raise CommunicationError(f"reply to command {raw[2]:#04x} instead of {expected_command:#04x}")
 
-        if expected_command == EXTENDED and crc16(raw + payload) != 0:
+        if expected_command in (EXTENDED, CONTROLLER) and crc16(raw + payload) != 0:
             raise CommunicationError("reply failed its CRC check")
 
         return payload

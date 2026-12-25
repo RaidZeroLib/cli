@@ -10,8 +10,8 @@ from dataclasses import replace
 from functools import cache
 
 from pixi_v5.protocol import (
-    AfterUpload, Command, CommunicationError, FileControlGroup, FileInitReply,
-    FileMetadata, FileVendor, Nack, NackCode, ProductFlags, ProductInfo, ProgramAction,
+    AfterUpload, Command, CommunicationError, CompetitionMode, ControllerCommand,
+    FileControlGroup, FileInitReply, FileMetadata, FileVendor, Nack, NackCode, ProductFlags, ProductInfo, ProgramAction,
     ProgramSlot, RadioRequest, SystemFlags, SystemInfo, SystemStatus, V5Error,
 )
 from pixi_v5.transport import Transport
@@ -69,9 +69,21 @@ class Connection:
         return SystemInfo.decode(reply)
 
     async def system_status(self) -> SystemStatus:
-        """Read the Brain ID when present."""
+        """Read the Brain ID and competition flags when available."""
         reply = await self._transport.extended(Command.SYSTEM_STATUS)
         return SystemStatus.decode(reply)
+
+    async def set_competition_mode(self, mode: CompetitionMode) -> None:
+        """Request a controller override with the display timer set to zero."""
+        reply = await self._transport.extended(ControllerCommand.COMPETITION_CONTROL, struct.pack("<BI", mode, 0))
+        if reply != bytes([mode]):
+            raise CommunicationError("controller did not confirm the requested mode")
+
+    async def release_competition_control(self) -> None:
+        """Clear the override. A running program may immediately resume driver control."""
+        reply = await self._transport.extended(ControllerCommand.COMPETITION_CONTROL, bytes(5))
+        if reply:
+            raise CommunicationError("controller did not confirm release")
 
     async def switch_radio(self, request: RadioRequest) -> None:
         """Request download or pit mode without waiting for the radio to reconnect."""
