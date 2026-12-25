@@ -25,6 +25,22 @@ class Command(IntEnum):
     PRODUCT = 0xA4
 
 
+class ControllerCommand(IntEnum):
+    COMPETITION_CONTROL = 0xC1
+
+
+class CompetitionMode(IntEnum):
+    DRIVER = 8
+    AUTONOMOUS = 10
+    DISABLED = 11
+
+
+class CompetitionFlags(IntFlag):
+    CONNECTED = 1
+    DISABLED = 2
+    AUTONOMOUS = 4
+
+
 class Product(IntEnum):
     BRAIN = 0x10
     CONTROLLER = 0x11
@@ -224,6 +240,7 @@ class ProgramSlot:
 @dataclass(frozen=True)
 class SystemStatus:
     brain_id: int | None = None
+    competition: CompetitionFlags | None = None
 
     _HEADER_SIZE = 17  # Reserved byte and four version fields.
 
@@ -234,7 +251,12 @@ class SystemStatus:
         details = data[cls._HEADER_SIZE:]
         if len(details) < 4:
             return cls()
-        return cls(int.from_bytes(details[:4], "little") or None)
+        brain_id = int.from_bytes(details[:4], "little") or None
+        if len(details) < 8:
+            return cls(brain_id)
+
+        controls = (int.from_bytes(details[4:8], "little") >> 20) & 7
+        return cls(brain_id, CompetitionFlags(controls))
 
 
 @dataclass(frozen=True)
@@ -306,6 +328,7 @@ class NackCode(IntEnum):
 
     PACKET_TIMEOUT = 0x00, "packet timed out"
     INTERNAL_WRITE_ERROR = 0x01, "internal write error"
+    FIELD_CONTROL_REJECTED = 0x78, "controller rejected field control"
     REQUEST_CRC = 0xCE, "CRC error in the request"
     INVALID_PACKET_LENGTH = 0xD0, "invalid packet length"
     TRANSFER_TOO_LARGE = 0xD1, "transfer too large"

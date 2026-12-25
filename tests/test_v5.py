@@ -8,7 +8,7 @@ import pytest
 from fake_v5 import FakeV5
 from pixi_v5 import v5
 from pixi_v5.protocol import (
-    AfterUpload, Command, FileInitReply, Icon, Nack, Product, ProductFlags, ProductInfo, ProgramSlot,
+    AfterUpload, Command, CompetitionFlags, FileInitReply, Icon, Nack, Product, ProductFlags, ProductInfo, ProgramSlot,
     SystemFlags, SystemInfo, SystemStatus, V5Error,
 )
 from pixi_v5.transfer import File, Transfer
@@ -76,8 +76,10 @@ async def test_system_status_reads_optional_brain_id():
     assert await connection.system_status() == SystemStatus()
     link.extended.assert_awaited_with(Command.SYSTEM_STATUS)
 
-    link.extended.return_value = bytes(17) + bytes.fromhex("78 56 34 12") + bytes(16)
-    assert await connection.system_status() == SystemStatus(brain_id=0x12345678)
+    link.extended.return_value = bytes(17) + bytes.fromhex("78 56 34 12 00 00 50 01") + bytes(12)
+    assert await connection.system_status() == SystemStatus(
+        brain_id=0x12345678, competition=CompetitionFlags.CONNECTED | CompetitionFlags.AUTONOMOUS,
+    )
 
 
 async def test_tethered_controller_bypasses_radio():
