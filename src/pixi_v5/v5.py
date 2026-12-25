@@ -6,12 +6,13 @@ import struct
 import time
 from collections.abc import AsyncGenerator, Iterable
 from contextlib import asynccontextmanager, suppress
+from dataclasses import replace
 from functools import cache
 
 from pixi_v5.protocol import (
     AfterUpload, Command, CommunicationError, FileControlGroup, FileInitReply,
-    FileMetadata, FileVendor, Nack, NackCode, ProductFlags, ProductInfo, ProgramAction, RadioRequest,
-    SystemFlags, SystemStatus, V5Error,
+    FileMetadata, FileVendor, Nack, NackCode, ProductFlags, ProductInfo, ProgramAction,
+    ProgramSlot, RadioRequest, SystemFlags, SystemInfo, SystemStatus, V5Error,
 )
 from pixi_v5.transport import Transport
 
@@ -55,17 +56,17 @@ class Connection:
         info = await self.product()
         if not info.connected:
             raise V5Error("the controller is not connected to a brain")
-        self._flags = None if ProductFlags.TETHERED in info.flags else await self.system_flags()
+        self._flags = None if ProductFlags.TETHERED in info.flags else (await self.system_info()).flags
 
     async def product(self) -> ProductInfo:
         """Read the product type and controller connection flags."""
         reply = await self._transport.simple(Command.PRODUCT)
         return ProductInfo.decode(reply)
 
-    async def system_flags(self) -> SystemFlags:
-        """Read the Brain's current system flags."""
+    async def system_info(self) -> SystemInfo:
+        """Read system flags, battery levels, radio quality and the current program ID."""
         reply = await self._transport.extended(Command.SYSTEM_FLAGS)
-        return SystemFlags.decode(reply)
+        return SystemInfo.decode(reply)
 
     async def system_status(self) -> SystemStatus:
         """Read the Brain ID when present."""
@@ -111,6 +112,18 @@ class Connection:
             raise
 
         return FileMetadata.decode(name, reply)
+
+    async def slots(self) -> list[ProgramSlot]:
+        """List installed programs in slot order, skipping empty slots."""
+        first = await self._transport.extended(Command.SLOTS_1_TO_4)
+        second = await self._transport.extended(Command.SLOTS_5_TO_8)
+        if not first or not second:
+            raise V5Error("missing slot occupancy")
+
+        # Both replies include the occupancy mask for all eight slots.
+        lower = ProgramSlot.decode(first[0], first[1:])
+        upper = ProgramSlot.decode(second[0] >> 4, second[1:])
+        return lower + [replace(entry, slot=entry.slot + 4) for entry in upper]
 
     async def run_program(self, slot: int) -> None:
         """Launch a previously verified slot without rewriting its files."""
@@ -158,7 +171,7 @@ class Connection:
                         await asyncio.sleep(RADIO_POLL_INTERVAL)
                         # The radio goes silent while switching channels.
                         with suppress(CommunicationError):
-                            flags = await self.system_flags()
+                            flags = (await self.system_info()).flags
                             if SystemFlags.DOWNLOAD in flags:
                                 return flags
         except TimeoutError as error:

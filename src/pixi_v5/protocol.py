@@ -20,6 +20,8 @@ class Command(IntEnum):
     FILE_INFO = 0x19
     SYSTEM_FLAGS = 0x20
     SYSTEM_STATUS = 0x22
+    SLOTS_1_TO_4 = 0x31
+    SLOTS_5_TO_8 = 0x32
     PRODUCT = 0xA4
 
 
@@ -35,12 +37,6 @@ class ProductFlags(IntFlag):
 
 class SystemFlags(IntFlag):
     DOWNLOAD = 0x0800
-
-    @classmethod
-    def decode(cls, data: bytes) -> Self:
-        if len(data) < 4:
-            raise V5Error("incomplete system flags")
-        return cls(int.from_bytes(data[:4], "little"))
 
 
 class FileControlGroup(IntEnum):
@@ -92,9 +88,9 @@ class AfterUpload(IntEnum):
 
 
 class Icon(StrEnum):
-    PROS = "USER902x.bmp"
+    VEX_CODING_STUDIO = "USER000x.bmp"
     X = "USER001x.bmp"
-    QUESTION = "USER002x.bmp"
+    QUESTION = "USER002x.bmp"  # Missing icons display a question mark.
     PIZZA = "USER003x.bmp"
     CLAWBOT = "USER010x.bmp"
     ROBOT = "USER011x.bmp"
@@ -102,6 +98,30 @@ class Icon(StrEnum):
     PLANET = "USER013x.bmp"
     ALIEN = "USER027x.bmp"
     UFO = "USER029x.bmp"
+    CUP_IN_FIELD = "USER050x.bmp"
+    CUP_AND_BALL = "USER051x.bmp"
+    MATLAB = "USER901x.bmp"
+    PROS = "USER902x.bmp"
+    ROBOT_MESH = "USER903x.bmp"
+    ROBOT_MESH_CPP = "USER911x.bmp"
+    ROBOT_MESH_BLOCKLY = "USER912x.bmp"
+    ROBOT_MESH_FLOWOL = "USER913x.bmp"
+    ROBOT_MESH_JS = "USER914x.bmp"
+    ROBOT_MESH_PYTHON = "USER915x.bmp"
+    CODE_FILE = "USER920x.bmp"
+    VEXCODE_BRACKETS = "USER921x.bmp"
+    VEXCODE_BLOCKS = "USER922x.bmp"
+    VEXCODE_PYTHON = "USER925x.bmp"
+    VEXCODE_CPP = "USER926x.bmp"
+
+    @classmethod
+    def from_number(cls, number: int) -> Self:
+        """Resolve a Brain catalog icon, including duplicate VEXos bitmaps."""
+        if number == 910:
+            return cls.ROBOT_MESH
+        if number in (923, 924, 999):
+            return cls.CODE_FILE
+        return cls(f"USER{number:03d}x.bmp")
 
     @classmethod
     def parse(cls, value: str) -> Self:
@@ -129,6 +149,76 @@ class ProductInfo:
     @property
     def connected(self) -> bool:
         return bool(self.flags & (ProductFlags.TETHERED | ProductFlags.RADIO_CONNECTED))
+
+
+@dataclass(frozen=True)
+class SystemInfo:
+    """Approximate percentages and the raw program ID (0 idle, 1-8 user slots)."""
+
+    flags: SystemFlags
+    brain_battery: int
+    controller_battery: int
+    partner_battery: int
+    radio_quality: int
+    current_program: int
+
+    _STRUCT = struct.Struct("<IBBB")
+
+    @classmethod
+    def decode(cls, data: bytes) -> Self:
+        if len(data) < cls._STRUCT.size:
+            raise V5Error("incomplete system info")
+
+        flags, batteries, radio, program = cls._STRUCT.unpack_from(data)
+        # VEXos rounds each percentage to the nearest 8, so 100 encodes as 13.
+        def percent(level: int) -> int:
+            return min(level * 8, 100)
+
+        return cls(
+            flags=SystemFlags(flags),
+            brain_battery=percent(batteries & 0x0F),
+            controller_battery=percent(batteries >> 4),
+            partner_battery=percent(radio >> 4),
+            radio_quality=percent(radio & 0x0F),
+            current_program=program,
+        )
+
+
+@dataclass(frozen=True)
+class ProgramSlot:
+    slot: int
+    name: str
+    icon: Icon | None
+
+    _HEADER = struct.Struct("<HB")
+
+    @classmethod
+    def decode(cls, occupied: int, data: bytes) -> list[Self]:
+        """Decode four local slots using the low four bits of the occupancy mask."""
+        offset = 0
+        slots = []
+        for slot in range(1, 5):
+            if not occupied & (1 << (slot - 1)):
+                continue
+            if len(data) - offset < cls._HEADER.size:
+                raise V5Error(f"incomplete entry for slot {slot}")
+
+            icon_number, length = cls._HEADER.unpack_from(data, offset)
+            offset += cls._HEADER.size
+            end = offset + length
+            if end > len(data) or (length and data[end - 1] != 0):
+                raise V5Error(f"invalid name for slot {slot}")
+
+            name = data[offset:end].removesuffix(b"\0").decode(errors="replace")
+            try:
+                icon = Icon.from_number(icon_number)
+            except ValueError:
+                icon = None
+
+            slots.append(cls(slot, name, icon))
+            offset = end
+
+        return slots
 
 
 @dataclass(frozen=True)
