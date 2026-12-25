@@ -90,6 +90,28 @@ Override settings for one upload with `--name`, `--description`, `--icon`, `--sl
 - `refresh` installs a fresh copy as the starting point for future updates.
 - `direct` uploads a standalone program without patching.
 
+## Debug a running program
+
+```sh
+pixi v5 debug my-robot
+```
+
+Connect one Brain directly over USB and start a PROS program that calls `v5gdb::install()`.
+The program's Pixi environment needs `v5gdb`. Attaching pauses the running program.
+The command uses the existing ELF without rebuilding or uploading. Choose the program that matches
+the running binary, even if you uploaded it to a different slot.
+
+If GDB waits at `Ignoring packet error`, the running program hasn't called `v5gdb::install()`.
+
+Motors keep running while the program is paused. To stop them at breakpoints, install the debugger with
+`v5gdb::install({.stop_motors_on_break = true})`.
+
+Options after `--` go to v5gdb, which passes `-C` options on to GDB:
+
+```sh
+pixi v5 debug my-robot -- -C=--tui
+```
+
 ## Create a library
 
 | Command | Creates |
