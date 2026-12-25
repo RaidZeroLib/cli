@@ -4,7 +4,7 @@ import subprocess
 
 from rich.text import Text
 
-from pixi_v5 import __version__, build, debug, devices, new, programs, terminal, upload
+from pixi_v5 import __version__, build, dashboard, debug, devices, new, programs, terminal, upload
 from pixi_v5.protocol import V5Error
 from pixi_v5.ui import stderr
 
@@ -21,6 +21,7 @@ def main(argv: list[str] | None = None) -> int:
     upload.add_parser(commands)
     debug.add_parser(commands)
     terminal.add_parser(commands)
+    dashboard.add_parser(commands)
 
     args = parser.parse_args(argv)
     try:
@@ -35,3 +36,7 @@ def main(argv: list[str] | None = None) -> int:
     except* KeyboardInterrupt:
         status = 130
     return status
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -211,18 +211,19 @@ class ProgramSlot:
 
     @classmethod
     def decode(cls, occupied: int, data: bytes) -> list[Self]:
-        """Decode four local slots using the low four bits of the occupancy mask."""
         offset = 0
         slots = []
         for slot in range(1, 5):
             if not occupied & (1 << (slot - 1)):
                 continue
+
             if len(data) - offset < cls._HEADER.size:
                 raise V5Error(f"incomplete entry for slot {slot}")
 
             icon_number, length = cls._HEADER.unpack_from(data, offset)
             offset += cls._HEADER.size
             end = offset + length
+            
             if end > len(data) or (length and data[end - 1] != 0):
                 raise V5Error(f"invalid name for slot {slot}")
 

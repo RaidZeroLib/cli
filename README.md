@@ -131,6 +131,50 @@ echo "kp 1.5" | pixi v5 terminal
 
 Output continues after piped input ends.
 
+## Open the dashboard
+
+```sh
+pixi v5 dashboard
+pixi v5 dashboard --device /dev/ttyACM0 --output robot.txt --log session.log
+```
+
+Press `/` for local commands. Use the arrows to select, Tab to complete and Enter to choose.
+Click the input bar or press Enter to type a USB serial message. Everything in that bar, including a leading
+slash, goes to the Brain as a UTF-8 line when you press Enter. The input stays open for the next line.
+Press Escape to discard the unsent line and leave input.
+Scroll up to review earlier output. Click **↓ Jump to latest** or press Space to follow new messages again.
+Drag to select output and press Ctrl+C to copy. Use the left and right arrows to read long lines.
+If copying fails, use `--no-mouse` to select and copy with your terminal. Use the keyboard for navigation.
+
+Press `R` or enter `/run` to list installed programs. Press `U` or enter `/upload` to list project programs.
+In Run, Enter, a click or a slot number starts the selected program immediately. Escape cancels. `X` stops the program.
+If the dashboard controls the field, it disables the robot before switching programs. Press `A` or `D` to enable it again.
+Confirm uploads with `Y`. On a build failure, press `U` to retry or Escape to return to the log.
+
+With a controller connected over USB and a user program running, press `A` for autonomous, `S` to disable
+or `D` for driver control. The same actions are available under `/fc`. Enabling can move the robot immediately.
+Opening or quitting the dashboard leaves the program running. Use `/fc release` to release control without
+quitting or to clear an override left by an earlier session. **Releasing can immediately start or restart driver
+control.** Press `Q` to quit and automatically release active field control.
+
+Release control or stop the program before reconnecting or uploading. The dashboard
+releases control when it detects a program stop. If the connection drops, the override may persist across
+program restarts. Check the controller before running again.
+
+Use `/raw` to toggle hex and ASCII beside decoded output, or start with `--raw`. Tab switches focus.
+Opening the panel shows recent bytes received and sent while it was hidden. `/clear` clears both views.
+Sent lines appear in magenta with `›` beside their UTF-8 bytes, including the newline.
+Scrolling either panel follows the same serial events in the other. Space returns both to live output.
+On narrow screens, the raw panel temporarily hides run history. Controller serial is read-only.
+
+Use `--headless` for streaming output. Redirecting stdout also selects this mode. Add `--raw` for unmodified bytes.
+
+- `--output` appends only received program data. Start with `--raw` to capture the original bytes.
+- `--log` appends a timestamped session with decoded PROS messages, sent lines, mode changes,
+  connections and upload events. Compiler diagnostics stay on the upload screen.
+
+Use either flag or both. Changing the view with `/raw` leaves both file formats unchanged.
+
 ## Create a library
 
 | Command | Creates |
