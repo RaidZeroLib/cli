@@ -1,5 +1,6 @@
 import argparse
 import os
+from sys import platform
 from typing import NoReturn
 
 from pixi_v5 import ports, project
@@ -27,7 +28,8 @@ async def run(args: argparse.Namespace) -> NoReturn:
             raise ValueError("no user program is running on the Brain")
 
     prefix = await project.get_environment_prefix(program.root, program.environment)
-    if not (prefix / "bin" / "v5gdb").is_file():
+    executable = "v5gdb.exe" if platform == "win32" else "v5gdb"
+    if not (prefix / "bin" / executable).is_file():
         raise ValueError(f"v5gdb is not installed. Add it to the {program.environment} environment in pixi.toml")
 
     sources = prefix / "share" / "v5-sources"

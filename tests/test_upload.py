@@ -11,7 +11,8 @@ from pixi_v5.protocol import PROGRAM_ADDRESS, AfterUpload, Command, Product
 
 
 @pytest.fixture
-def brain(monkeypatch):
+def brain(monkeypatch, tmp_path):
+    monkeypatch.setattr("pixi_v5.upload.user_cache_path", lambda *args, **kwargs: tmp_path / "cache")
     brain = FakeV5()
 
     def devices(port):
@@ -142,8 +143,7 @@ def test_build_failure_during_radio_switch_restores_pit(workspace, monkeypatch, 
 
 
 @pytest.fixture
-def patchable(workspace, monkeypatch):
-    monkeypatch.setenv("XDG_CACHE_HOME", str(workspace / "cache"))
+def patchable(workspace):
     binary = workspace / "robot.bin"
     binary.write_bytes(b"XVX5" + bytes(28) + bytes.fromhex("08402de9") + bytes(range(256)) * 16)
     return binary

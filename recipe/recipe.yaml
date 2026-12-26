@@ -30,6 +30,7 @@ requirements:
     - hatchling
   run:
     - python >=3.11
+    - platformdirs
     - pyserial
     - pyserial-asyncio >=0.6
     - rich

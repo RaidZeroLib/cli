@@ -6,6 +6,7 @@ platforms = ["linux-64"]
 [dependencies]
 python = ">=3.11"
 v5-patch = "*"
+platformdirs = "*"
 pyserial = "*"
 pyserial-asyncio = ">=0.6"
 rich = "*"

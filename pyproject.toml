@@ -4,7 +4,7 @@ dynamic = ["version"]
 description = "Create, build and upload VEX V5 robot programs"
 license = "MIT"
 requires-python = ">=3.11"
-dependencies = ["pyserial", "pyserial-asyncio>=0.6", "rich"]
+dependencies = ["platformdirs", "pyserial", "pyserial-asyncio>=0.6", "rich"]
 
 [project.scripts]
 pixi-v5 = "pixi_v5.cli:main"
