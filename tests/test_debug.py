@@ -6,8 +6,10 @@ from pixi_v5 import ports
 from pixi_v5.cli import main
 
 
+@pytest.mark.parametrize("platform, executable", [("linux", "bin/v5gdb"), ("win32", "bin/v5gdb.exe")])
 @pytest.mark.parametrize("packages", [[], ["lemlib", "pros"]])
-def test_debug_attaches_with_existing_elf(manifest, pixi, monkeypatch, capsys, packages):
+def test_debug_attaches_with_existing_elf(manifest, pixi, monkeypatch, capsys, packages, platform, executable):
+    monkeypatch.setattr("pixi_v5.debug.platform", platform)
     with manifest.open("a") as file:
         file.write('target = "competition"\n')
     elf = manifest.parent / "build/pros/programs/competition.elf"
@@ -33,7 +35,7 @@ def test_debug_attaches_with_existing_elf(manifest, pixi, monkeypatch, capsys, p
     assert "Add it to the pros environment" in capsys.readouterr().err
     launch.assert_not_called()
 
-    v5gdb = pixi.project_prefix / "bin/v5gdb"
+    v5gdb = pixi.project_prefix / executable
     v5gdb.parent.mkdir(parents=True)
     v5gdb.touch()
     sources = pixi.project_prefix / "share/v5-sources"

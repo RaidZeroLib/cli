@@ -4,7 +4,6 @@ import argparse
 import asyncio
 import gzip
 import logging
-import os
 from contextlib import AsyncExitStack, nullcontext
 from dataclasses import dataclass, fields, replace
 from datetime import datetime
@@ -13,6 +12,7 @@ from tempfile import NamedTemporaryFile
 from typing import Self
 
 import v5_patch
+from platformdirs import user_cache_path
 from rich.text import Text
 
 from pixi_v5 import build, ports, v5
@@ -115,8 +115,8 @@ class CachedBase:
 
     @staticmethod
     def _path(slot: Slot) -> Path:
-        root = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
-        return root / "pixi-v5" / f"{slot.brain_id:08x}" / f"slot_{slot.number}.base"
+        root = user_cache_path("pixi-v5", appauthor=False)
+        return root / f"{slot.brain_id:08x}" / f"slot_{slot.number}.base"
 
     @classmethod
     def load(cls, slot: Slot) -> Self | None:
